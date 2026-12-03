@@ -81,130 +81,95 @@ window.EthosStore = (() => {
     return out;
   }
 
-  /* ---------- Formato compacto para enlaces ----------
-     En vez de guardar el proyecto completo, se guardan solo las elecciones como
-     índices sobre js/data.js (cartas, valores, dimensiones, mitigaciones…) y los
-     textos que escribió el equipo. IMPORTANTE: en data.js solo agregar elementos
-     al final de cada lista; reordenar o borrar rompería los enlaces ya compartidos. */
-  const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+  /* ---------- Formato compacto para enlaces (versión 3) ----------
+     En vez de guardar el proyecto completo, se guardan las elecciones como
+     índices sobre js/data.js (pilares, mecánicas, consecuencias, situaciones…)
+     y los textos que escribió el equipo. IMPORTANTE: en data.js solo agregar
+     elementos al final de cada lista; reordenar o borrar rompería los enlaces ya compartidos. */
+  const OLD = 'Este enlace o archivo es de una versión anterior del kit y ya no se puede abrir.';
 
   function trim(arr) {
     while (arr.length && (arr[arr.length - 1] === '' || arr[arr.length - 1] === 0 || arr[arr.length - 1] == null)) arr.pop();
     return arr;
   }
-  const mask = (list, all) => list.reduce((m, x) => { const i = all.indexOf(x); return i < 0 ? m : m | (1 << i); }, 0);
-  const unmask = (m, all) => all.filter((_, i) => m & (1 << i));
+  const L = (a) => (a && a.length ? a : 0);
+  const idx = (list, all) => L((list || []).map((x) => all.indexOf(x)).filter((i) => i >= 0));
+  const unidx = (l, all) => (l || []).map((i) => all[i]).filter((x) => x != null);
 
   function refs() {
     const D = window.ETHOS_DATA;
     return {
-      D,
-      cards: D.cards.map((c) => c.id),
-      values: Object.keys(D.values),
-      dims: D.dimensions.map((d) => d.id),
-      mits: D.mitigations.map((m) => m.id),
-      checks: D.checkpoint.map((c) => c.id)
+      pillars: D.pillars.map((p) => p.id),
+      mechs: D.pillars.flatMap((p) => p.mechanics),
+      cons: D.pillars.flatMap((p) => p.consequences.map((_, i) => `${p.id}-${i}`)),
+      levels: D.intentionality.map((l) => l.id),
+      sits: D.situations.map((s) => s.id),
+      aq: D.analysisQuestions.map((q) => q.id).concat('vulnerability'),
+      sf: D.strategyFields.map((f) => f.id).concat('owner')
     };
-  }
-
-  // Origen de un actor: 0 = escrito a mano · 1..N = carta "¿Y si…?" · 100+ = sugerencia de una dimensión
-  function srcCode(src, R) {
-    if (!src) return 0;
-    if (src[0] === 'w') return 1 + Number(src.slice(1));
-    const [dim, k] = src.split(':');
-    return 100 + R.dims.indexOf(dim) * 10 + Number(k);
-  }
-  function srcFromCode(s, R) {
-    if (!s) return { src: null, name: '' };
-    if (s < 100) return { src: 'w' + (s - 1), name: R.D.whatIf[s - 1]?.name || '' };
-    const di = Math.floor((s - 100) / 10);
-    const k = (s - 100) % 10;
-    const dim = R.dims[di];
-    return { src: dim + ':' + k, name: R.D.dimensions[di]?.suggestions[k] || '' };
   }
 
   function pack(p) {
     const R = refs();
-    const actors = p.phase2.actors;
-    const tensions = p.phase3.tensions.filter((t) => actors.some((a) => a.id === t.actorId));
-    const items = p.phase4.items;
-    const answers = trim(R.cards.map((cid) => {
-      const a = p.phase1.answers[cid];
-      if (!a) return 0;
-      const m = (a.options || []).reduce((s, k) => s | (1 << k), 0);
-      return a.note ? [m, a.note] : m;
-    }));
-    const sel = Array.isArray(p.phase1.selectedValues) ? [p.phase1.selectedValues.map((v) => R.values.indexOf(v)).filter((i) => i >= 0)] : 0;
-    const A = actors.map((a) => {
-      const s = srcCode(a.src, R);
-      const def = srcFromCode(s, R).name;
-      return trim([R.dims.indexOf(a.dim), a.vuln, s, a.name === def ? '' : a.name, a.desc || '']);
-    });
-    const T = tensions.map((t) => {
-      const def = R.D.values[t.valueId]?.risk;
-      return trim([R.values.indexOf(t.valueId), actors.findIndex((a) => a.id === t.actorId), t.freq, t.intensity, t.consequence === def ? '' : t.consequence]);
-    });
-    const RS = [];
-    tensions.forEach((t, i) => {
-      const r = p.phase4.responses[t.id];
-      if (!r) return;
-      const row = trim([i, items.findIndex((it) => it.id === r.itemId) + 1, mask(r.strategies || [], R.mits),
-        mask(Object.keys(r.checks || {}).filter((k) => r.checks[k]), R.checks), r.solution || '', r.benefit || '']);
-      if (row.length > 1) RS.push(row);
-    });
+    const { s1, s2, s3, s4 } = p;
+    const actors = s2.drawn.map((key) => {
+      const [sid, mech] = key.split('::');
+      const an = s2.analyses[key] || {};
+      const r = s3.risks[key];
+      const st = s4.strategies[key] || {};
+      return trim([
+        R.sits.indexOf(sid), R.mechs.indexOf(mech), s2.discarded.includes(key) ? 1 : 0,
+        ...R.aq.map((k) => an[k] || ''),
+        r ? r.probability : 0, r ? r.severity : 0,
+        ...R.sf.map((k) => st[k] || '')
+      ]);
+    }).filter((a) => a[0] >= 0 && a[1] >= 0);
     return trim([
-      2, p.id, p.name || '', p.targetUser || '',
+      3, p.id, p.name || '',
       Math.round(p.createdAt / 1000).toString(36), Math.round(p.updatedAt / 1000).toString(36),
-      answers.length ? answers : 0,
-      mask(p.phase1.revealed || [], R.cards),
-      sel,
-      A.length ? A : 0,
-      T.length ? T : 0,
-      p.phase3.focusValue ? R.values.indexOf(p.phase3.focusValue) + 1 : 0,
-      items.length ? items.map((it) => trim([it.name, it.effect || ''])) : 0,
-      RS.length ? RS : 0
+      idx(s1.values, R.pillars), idx(s1.monetization, R.pillars), idx(s1.mechanics, R.mechs), idx(s1.revealed, R.cons),
+      L(trim(R.cons.map((c) => R.levels.indexOf(s1.intent[c]) + 1))),
+      s2.idealPlayer || '', s2.motivation || '',
+      L(actors),
+      s4.contactEmail || '', L((s4.evidence || []).map((f) => f.name)), s4.reference || ''
     ]);
   }
 
   function unpack(x) {
-    if (!Array.isArray(x) || x[0] !== 2) throw new Error('Enlace no reconocido.');
+    if (Array.isArray(x) && x[0] === 2) throw new Error(OLD);
+    if (!Array.isArray(x) || x[0] !== 3) throw new Error('Enlace no reconocido.');
     const R = refs();
-    const [, id, name = '', targetUser = '', c36 = '0', u36 = '0', ans = 0, rev = 0, sel = 0, A = 0, T = 0, focus = 0, IT = 0, RS = 0] = x;
-    const answers = {};
-    (ans || []).forEach((a, i) => {
-      if (!a) return;
-      const [m, note] = Array.isArray(a) ? a : [a, ''];
-      const options = [0, 1, 2, 3, 4, 5, 6, 7].filter((k) => m & (1 << k));
-      answers[R.cards[i]] = { options, note: note || '' };
-    });
-    const actors = (A || []).map(([di = 0, vuln = 2, s = 0, nm = '', desc = '']) => {
-      const d = srcFromCode(s, R);
-      return { id: uid(), name: nm || d.name, dim: R.dims[di] || R.dims[0], vuln, src: d.src, desc };
-    });
-    const tensions = (T || []).map(([vi = 0, ai = 0, freq = 2, intensity = 2, cons = '']) => {
-      const valueId = R.values[vi];
-      return { id: uid(), valueId, actorId: actors[ai]?.id, freq, intensity, consequence: cons || R.D.values[valueId]?.risk || '' };
-    }).filter((t) => t.actorId && t.valueId);
-    const items = (IT || []).map(([nm = '', effect = '']) => ({ id: uid(), name: nm, effect }));
-    const responses = {};
-    (RS || []).forEach(([ti = 0, itemIdx = 0, sm = 0, cm = 0, solution = '', benefit = '']) => {
-      const t = tensions[ti];
-      if (!t) return;
-      responses[t.id] = {
-        itemId: itemIdx ? items[itemIdx - 1]?.id || '' : '',
-        strategies: unmask(sm, R.mits),
-        solution, benefit,
-        checks: Object.fromEntries(unmask(cm, R.checks).map((k) => [k, true]))
-      };
-    });
-    return {
-      id, app: 'ethos', schema: 1, name, targetUser,
+    const [, id, name = '', c36 = '0', u36 = '0', vals = 0, mon = 0, mech = 0, rev = 0, intent = 0, ideal = '', motiv = '', A = 0, email = '', ev = 0, ref = ''] = x;
+    const p = {
+      id, app: 'ethos', schema: 2, name,
       createdAt: parseInt(c36, 36) * 1000, updatedAt: parseInt(u36, 36) * 1000,
-      phase1: { answers, revealed: unmask(rev, R.cards), selectedValues: sel ? sel[0].map((i) => R.values[i]).filter(Boolean) : null },
-      phase2: { actors },
-      phase3: { tensions, focusValue: focus ? R.values[focus - 1] : null },
-      phase4: { items, responses }
+      s1: {
+        values: unidx(vals, R.pillars), monetization: unidx(mon, R.pillars), mechanics: unidx(mech, R.mechs),
+        revealed: unidx(rev, R.cons), intent: {}
+      },
+      s2: { idealPlayer: ideal, motivation: motiv, drawn: [], discarded: [], analyses: {} },
+      s3: { risks: {} },
+      s4: { strategies: {}, contactEmail: email, evidence: (ev || []).map((n) => ({ name: n })), reference: ref }
     };
+    (intent || []).forEach((lv, i) => { if (lv && R.cons[i] && R.levels[lv - 1]) p.s1.intent[R.cons[i]] = R.levels[lv - 1]; });
+    (A || []).forEach((a) => {
+      const sid = R.sits[a[0]];
+      const m = R.mechs[a[1]];
+      if (!sid || !m) return;
+      const key = sid + '::' + m;
+      p.s2.drawn.push(key);
+      if (a[2]) p.s2.discarded.push(key);
+      let k = 3;
+      const an = {};
+      R.aq.forEach((q) => { if (a[k]) an[q] = a[k]; k++; });
+      if (Object.keys(an).length) p.s2.analyses[key] = an;
+      const prob = a[k++], sev = a[k++];
+      if (prob && sev) p.s3.risks[key] = { probability: prob, severity: sev };
+      const st = {};
+      R.sf.forEach((f) => { if (a[k]) st[f] = a[k]; k++; });
+      if (Object.keys(st).length) p.s4.strategies[key] = st;
+    });
+    return p;
   }
 
   async function deflate(bytes) {
@@ -240,7 +205,8 @@ window.EthosStore = (() => {
   }
 
   function validate(p) {
-    if (!p || typeof p !== 'object' || !p.id || !p.phase1 || !p.phase2 || !p.phase3 || !p.phase4) {
+    if (p && p.phase1) throw new Error(OLD);
+    if (!p || typeof p !== 'object' || !p.id || p.schema !== 2 || !p.s1 || !p.s2 || !p.s3 || !p.s4) {
       throw new Error('El archivo o enlace no corresponde a un proyecto de Ethos.');
     }
     return p;

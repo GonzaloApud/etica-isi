@@ -1,186 +1,156 @@
 /* =========================================================
    Ethos · Kit Ético para Videojuegos — lógica de la app
    SPA estática: rutas por hash, render por plantillas, sin dependencias.
+   Etapas: 01 Intencionalidad · 02 Situaciones · 03 Prioridad · 04 Estrategia
    ========================================================= */
 
 (() => {
   'use strict';
 
   const D = window.ETHOS_DATA;
+  const CFG = window.ETHOS_CONFIG || {};
   const S = window.EthosStore;
   const app = document.getElementById('app');
   const modalRoot = document.getElementById('modal-root');
   const toastEl = document.getElementById('toast');
 
   let project = null;
-  const ui = { route: 'landing', phase: 1, openCard: null, selectedActor: null, modal: null, flip: null };
+  const ui = { route: 'landing', phase: 1, selectedVuln: null, modal: null, flip: null };
 
   /* ---------- Utilidades ---------- */
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
   const pad = (n) => String(n).padStart(2, '0');
   const fmtDate = (t) => new Date(t).toLocaleString('es-CL', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+  const filled = (s) => !!(s && String(s).trim());
+  const toggle = (arr, x) => (arr.includes(x) ? arr.filter((y) => y !== x) : [...arr, x]);
 
   const I = {
     arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
     lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
-    circle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
     shuffle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
     share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>',
     folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
     download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
-    upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V9M7 14l5-5 5 5M5 4h14"/></svg>',
+    upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>',
     print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 9V3h10v6M7 17H4v-7h16v7h-3"/><rect x="7" y="14" width="10" height="7"/></svg>',
+    mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
+    file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8l6 6v6"/><path d="M14 2v6h6M14 20l2 2 4-4"/></svg>',
     device: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="13" height="10" rx="1.5"/><rect x="15" y="9" width="6" height="11" rx="1.5"/><path d="M7 18h6"/></svg>',
     save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8M8 21v-7h8v7"/></svg>',
-    target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
-    users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>',
-    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>',
-    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>'
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>',
+    target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+    users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M16 3.13a4 4 0 0 1 0 7.75M22 21v-2a4 4 0 0 0-3-3.87"/></svg>',
+    grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>'
   };
-  const phaseIcons = [I.target, I.users, I.alert, I.shield];
+  const phaseIcons = [I.target, I.users, I.grid, I.shield];
 
   /* ---------- Modelo ---------- */
-  function blankProject(name = '') {
+  function blankProject() {
     const t = Date.now();
     return {
-      id: uid(), app: 'ethos', schema: 1, name, targetUser: '', createdAt: t, updatedAt: t,
-      phase1: { answers: {}, revealed: [], selectedValues: null },
-      phase2: { actors: [] },
-      phase3: { tensions: [], focusValue: null },
-      phase4: { items: [], responses: {} }
+      id: uid(), app: 'ethos', schema: 2, name: '', createdAt: t, updatedAt: t,
+      s1: { values: [], monetization: [], mechanics: [], revealed: [], intent: {} },
+      s2: { idealPlayer: '', motivation: '', drawn: [], discarded: [], analyses: {} },
+      s3: { risks: {} },
+      s4: { strategies: {}, contactEmail: '', evidence: [], reference: '' }
     };
   }
 
   function normalize(p) {
+    if (!p || p.schema !== 2) return null;
     const b = blankProject();
-    p.phase1 = Object.assign(b.phase1, p.phase1 || {});
-    p.phase2 = Object.assign(b.phase2, p.phase2 || {});
-    p.phase3 = Object.assign(b.phase3, p.phase3 || {});
-    p.phase4 = Object.assign(b.phase4, p.phase4 || {});
+    for (const k of ['s1', 's2', 's3', 's4']) p[k] = Object.assign(b[k], p[k] || {});
     p.name = p.name || '';
-    p.targetUser = p.targetUser || '';
     return p;
   }
 
-  const answer = (cid) => project.phase1.answers[cid] || null;
-  const answeredCount = () => D.cards.filter((c) => (answer(c.id)?.options || []).length > 0).length;
-  const actors = () => project.phase2.actors;
-  const actorById = (id) => actors().find((a) => a.id === id);
-  const actorIndex = (id) => actors().findIndex((a) => a.id === id);
-  const actorCode = (id) => 'A' + (actorIndex(id) + 1);
-  const tensions = () => project.phase3.tensions.filter((t) => actorById(t.actorId) && D.values[t.valueId]);
-  const vName = (id) => D.values[id]?.name || id;
-  const dimName = (id) => D.dimensions.find((d) => d.id === id)?.name || 'Otra';
+  /* ---------- Derivados (misma lógica que el prototipo de Figma) ---------- */
+  const s1 = () => project.s1;
+  const s2 = () => project.s2;
+  const pillarsOf = (type) => D.pillars.filter((p) => p.type === type);
+  const selectedPillars = () => D.pillars.filter((p) => s1().values.includes(p.id) || s1().monetization.includes(p.id));
+  const availableMechanics = () => [...new Set(selectedPillars().flatMap((p) => p.mechanics))];
+  const consequences = () => selectedPillars().flatMap((p) => p.consequences.map((text, i) => ({
+    id: `${p.id}-${i}`, source: p.label, mechanic: p.mechanics[i % p.mechanics.length], text
+  })));
+  const activeConsequences = () => consequences().filter((c) => s1().mechanics.includes(c.mechanic));
+  const levelLabel = (id) => D.intentionality.find((l) => l.id === id)?.label || '';
 
-  function valueScores() {
-    const map = {};
-    for (const card of D.cards) {
-      const a = answer(card.id);
-      if (!a) continue;
-      for (const i of a.options) {
-        for (const v of card.options[i]?.values || []) {
-          map[v] = map[v] || { id: v, score: 0 };
-          map[v].score++;
-        }
-      }
-    }
-    return Object.values(map).sort((a, b) => b.score - a.score || vName(a.id).localeCompare(vName(b.id)));
+  function levelMechanics() {
+    const cs = activeConsequences();
+    return D.intentionality.map((l) => ({
+      level: l.id,
+      mechanics: [...new Set(cs.filter((c) => s1().intent[c.id] === l.id).map((c) => c.mechanic))]
+    }));
   }
 
-  function activeValues() {
-    const sel = project.phase1.selectedValues;
-    if (Array.isArray(sel)) return sel.filter((id) => D.values[id]);
-    return valueScores().slice(0, 5).map((s) => s.id);
-  }
-
-  function bubbleValues() {
-    const set = new Set(activeValues());
-    tensions().forEach((t) => set.add(t.valueId));
-    return [...set];
-  }
-
-  const priority = (t) => (t.freq || 1) * (t.intensity || 1) * (actorById(t.actorId)?.vuln || 1);
-  function prioLevel(score) {
-    if (score >= 18) return { n: 4, label: 'Crítica' };
-    if (score >= 12) return { n: 3, label: 'Alta' };
-    if (score >= 6) return { n: 2, label: 'Media' };
-    return { n: 1, label: 'Baja' };
-  }
-
-  function valueTensionStats() {
-    const stats = {};
-    tensions().forEach((t) => {
-      stats[t.valueId] = stats[t.valueId] || { count: 0, sum: 0 };
-      stats[t.valueId].count++;
-      stats[t.valueId].sum += priority(t);
+  // Dos cartas de situación por nivel de intencionalidad, ligadas a la mecánica de ese nivel.
+  function situationCards() {
+    const T = D.situations;
+    const half = Math.ceil(T.length / 2);
+    const cards = [];
+    levelMechanics().forEach((lm, i) => {
+      const m = lm.mechanics[0];
+      if (!m) return;
+      [T[i % T.length], T[(i + half) % T.length]].forEach((t) => cards.push({ ...t, key: `${t.id}::${m}`, mechanic: m, level: lm.level }));
     });
-    return stats;
+    return cards;
   }
 
-  function focusValue() {
-    const stats = valueTensionStats();
-    const f = project.phase3.focusValue;
-    if (f && stats[f]) return f;
-    const best = Object.entries(stats).sort((a, b) => b[1].count - a[1].count || b[1].sum - a[1].sum)[0];
-    return best ? best[0] : null;
+  function actorFromKey(key) {
+    const [sid, mechanic] = key.split('::');
+    const t = D.situations.find((x) => x.id === sid) || { actor: 'Actor', situation: '' };
+    return { ...t, id: key, mechanic };
   }
+  const activeActors = () => s2().drawn.filter((k) => !s2().discarded.includes(k)).map(actorFromKey);
+  const analysis = (key) => s2().analyses[key] || {};
+  const vulnerabilities = () => activeActors().filter((a) => filled(analysis(a.id).vulnerability))
+    .map((a) => ({ id: a.id, actor: a.actor, mechanic: a.mechanic, phrase: analysis(a.id).vulnerability.trim() }));
+  const risk = (id) => project.s3.risks[id];
+  const riskScore = (id) => (risk(id) ? risk(id).probability + risk(id).severity * 2 : 0);
+  const prioritized = () => vulnerabilities().slice().sort((a, b) => riskScore(b.id) - riskScore(a.id));
+  const strategy = (id) => project.s4.strategies[id] || {};
+  const strategyDone = (id) => [...D.strategyFields.map((f) => f.id), 'owner'].every((k) => filled(strategy(id)[k]));
 
-  function response(tid) {
-    const r = project.phase4.responses;
-    r[tid] = r[tid] || { itemId: '', strategies: [], solution: '', benefit: '', checks: {} };
-    return r[tid];
-  }
-  const peekResponse = (tid) => project.phase4.responses[tid] || null;
-  const responseDone = (tid) => {
-    const r = peekResponse(tid);
-    return !!(r && r.solution && r.solution.trim());
-  };
-  const checkpointOk = (tid) => {
-    const r = peekResponse(tid);
-    return !!(r && D.checkpoint.every((c) => r.checks[c.id]));
-  };
-
-  /* ---------- Avance y desbloqueo ---------- */
-  const req = {
-    2: () => answeredCount() >= 4,
-    3: () => actors().length >= 2 && activeValues().length > 0,
-    4: () => tensions().length >= 1
-  };
-  function canEnter(n) {
-    for (let i = 2; i <= n; i++) if (!req[i]()) return false;
-    return true;
-  }
-  function maxPhase() {
-    let n = 1;
-    while (n < 4 && canEnter(n + 1)) n++;
-    return n;
-  }
-  function phaseDone(n) {
-    if (n === 1) return req[2]();
-    if (n === 2) return actors().length >= 2;
-    if (n === 3) return tensions().length >= 1 && !!focusValue();
-    if (n === 4) {
-      const f = focusValue();
-      const ts = tensions().filter((t) => t.valueId === f);
-      return ts.length > 0 && ts.every((t) => responseDone(t.id));
+  /* ---------- Requisitos de cada etapa ---------- */
+  function checks(n) {
+    if (n === 1) {
+      const act = activeConsequences();
+      return [
+        { ok: filled(project.name), label: 'Nombre del proyecto' },
+        { ok: s1().values.length > 0, label: 'Al menos un pilar del diseño' },
+        { ok: s1().monetization.length > 0, label: 'Al menos un método de monetización' },
+        { ok: s1().mechanics.length > 0, label: 'Al menos una mecánica' },
+        { ok: act.length > 0 && act.every((c) => s1().intent[c.id]), label: 'Todas las consecuencias reveladas y clasificadas' },
+        { ok: D.intentionality.every((l) => act.some((c) => s1().intent[c.id] === l.id)), label: 'Usar los tres niveles de intencionalidad' }
+      ];
     }
-    return false;
+    if (n === 2) {
+      const A = activeActors();
+      return [
+        { ok: filled(s2().idealPlayer) && filled(s2().motivation), label: 'Ficha del jugador ideal' },
+        { ok: A.length >= 3, label: 'Al menos 3 actores activos (no descartados)' },
+        { ok: A.length > 0 && A.every((a) => [...D.analysisQuestions.map((q) => q.id), 'vulnerability'].every((k) => filled(analysis(a.id)[k]))), label: 'Análisis completo de cada actor' }
+      ];
+    }
+    if (n === 3) {
+      const V = vulnerabilities();
+      return [{ ok: V.length > 0 && V.every((v) => risk(v.id)), label: 'Todas las vulnerabilidades ubicadas en la matriz' }];
+    }
+    const V = vulnerabilities();
+    return [{ ok: V.length > 0 && V.every((v) => strategyDone(v.id)), label: 'Ficha de estrategia completa para cada vulnerabilidad' }];
   }
-  function progress() {
-    const p1 = Math.min(answeredCount() / 4, 1);
-    const p2 = Math.min(actors().length / 2, 1);
-    const p3 = Math.min(tensions().length / 3, 1);
-    const f = focusValue();
-    const ft = tensions().filter((t) => t.valueId === f);
-    const p4 = ft.length ? ft.filter((t) => responseDone(t.id)).length / ft.length : 0;
-    return Math.round((p1 + p2 + p3 + p4) * 25);
-  }
+  const stageDone = (n) => checks(n).every((c) => c.ok);
+  const canEnter = (n) => { for (let i = 1; i < n; i++) if (!stageDone(i)) return false; return true; };
+  function maxPhase() { let n = 1; while (n < 4 && canEnter(n + 1)) n++; return n; }
+  const progress = () => 25 * [1, 2, 3, 4].filter(stageDone).length;
 
   /* ---------- Guardado ---------- */
   let saveTimer = null;
@@ -193,31 +163,21 @@
     S.setCurrentId(project.id);
     setSaveState(ok ? 'saved' : 'error');
   }
-  function persistSoon() {
-    setSaveState('saving');
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(persist, 400);
-  }
-  function commit() { persist(); render(); }
+  function persistSoon() { setSaveState('saving'); clearTimeout(saveTimer); saveTimer = setTimeout(persist, 400); }
+  function commit() { persist(); rerender(); }
+  function rerender() { const y = window.scrollY; render(); window.scrollTo({ top: y, behavior: 'instant' }); }
   function setSaveState(s) {
     document.querySelectorAll('[data-save-state]').forEach((el) => {
       el.classList.toggle('saving', s === 'saving');
-      el.querySelector('span').textContent = s === 'saving' ? 'Guardando…' : s === 'error' ? 'Sin almacenamiento' : 'Guardado';
+      el.querySelector('span').textContent = s === 'saving' ? 'Guardando…' : s === 'error' ? 'Sin almacenamiento' : 'Progreso guardado';
     });
   }
   window.addEventListener('beforeunload', () => { if (saveTimer) persist(); });
 
-  function ensureProject() {
-    if (!project) {
-      project = blankProject();
-      persist();
-    }
-  }
-
+  function ensureProject() { if (!project) { project = blankProject(); persist(); } }
   function loadCurrent() {
     const id = S.getCurrentId();
-    const p = id ? S.get(id) : null;
-    project = p ? normalize(p) : null;
+    project = id ? normalize(S.get(id)) : null;
   }
 
   /* ---------- Toast ---------- */
@@ -226,7 +186,7 @@
     toastEl.textContent = msg;
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
   }
 
   /* ---------- Router ---------- */
@@ -234,17 +194,13 @@
     const h = location.hash.replace(/^#/, '');
     const share = h.match(/^\/(?:a|abrir)\/([A-Za-z0-9_-]+)/);
     if (share) return { name: 'open', code: share[1] };
-    const m = h.match(/^\/fase\/([1-4])$/);
+    const m = h.match(/^\/(?:etapa|fase)\/([1-4])$/);
     if (m) return { name: 'phase', n: +m[1] };
     if (h === '/resultado') return { name: 'result' };
     if (h === '/proyectos') return { name: 'projects' };
     return { name: 'landing', anchor: h && !h.startsWith('/') ? h : null };
   }
-
-  function go(hash) {
-    if (location.hash === hash) route();
-    else location.hash = hash;
-  }
+  function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
 
   function route() {
     const r = parseRoute();
@@ -254,12 +210,11 @@
       ensureProject();
       if (!canEnter(r.n)) {
         const allowed = maxPhase();
-        toast('Completa la fase ' + pad(allowed) + ' para desbloquear la siguiente.');
-        history.replaceState(null, '', '#/fase/' + allowed);
+        toast('Completa la etapa ' + pad(allowed) + ' para desbloquear la siguiente.');
+        history.replaceState(null, '', '#/etapa/' + allowed);
         ui.phase = allowed;
       } else ui.phase = r.n;
       ui.route = 'phase';
-      ui.openCard = null;
     } else if (r.name === 'result') {
       ensureProject();
       ui.route = 'result';
@@ -268,9 +223,7 @@
       render();
       openProjectsModal();
       return;
-    } else {
-      ui.route = 'landing';
-    }
+    } else ui.route = 'landing';
     render();
     if (r.anchor) document.getElementById(r.anchor)?.scrollIntoView();
     else window.scrollTo({ top: 0, behavior: 'instant' });
@@ -286,25 +239,25 @@
       onScrollNav();
       return;
     }
-    const body = ui.route === 'result' ? resultView() : [null, phase1View, phase2View, phase3View, phase4View][ui.phase]();
+    const body = ui.route === 'result' ? resultView() : [null, stage1View, stage2View, stage3View, stage4View][ui.phase]();
     app.innerHTML = shellView(body);
     document.title = (project.name ? project.name + ' · ' : '') + 'Ethos';
-    if (ui.flip) {
-      document.querySelector(`[data-card="${ui.flip}"]`)?.classList.add('flip');
-      ui.flip = null;
-    }
+    if (ui.flip) { document.querySelector(`[data-flip="${ui.flip}"]`)?.classList.add('flip'); ui.flip = null; }
+    // En móvil la barra de etapas es horizontal: centrar la etapa activa
+    const sb = document.querySelector('.sidebar');
+    const act = sb && sb.querySelector('.step.active');
+    if (act && sb.scrollWidth > sb.clientWidth) sb.scrollLeft = act.offsetLeft - (sb.clientWidth - act.offsetWidth) / 2;
   }
 
   /* ---------- Landing ---------- */
   function landingView() {
-    const hasProject = project && (answeredCount() > 0 || project.name);
-    const phaseTools = ['Cartas de valores', 'Radar de fugas', 'Mapa de tensiones', 'Checkpoint ético'];
+    const hasProject = project && (filled(project.name) || s1().values.length);
     return `
     <header class="topnav" id="topnav">
       <a class="logo" href="#/" aria-label="Ethos, inicio">Ethos<span>.</span></a>
       <nav aria-label="Principal">
         <a class="link" href="#que-es">Metodología</a>
-        <a class="link" href="#fases">Fases</a>
+        <a class="link" href="#fases">Etapas</a>
         <a class="link" href="#/proyectos">Mis proyectos</a>
         <button class="btn btn-primary btn-sm" data-act="start">${hasProject ? 'Continuar' : 'Comenzar'}</button>
       </nav>
@@ -315,9 +268,7 @@
         <img src="assets/hero.jpg" alt="Escena wireframe de ruinas con un arco de luz azul y un personaje de espaldas" fetchpriority="high">
         <h1 id="hero-title" class="sr-only">Diseñar también es anticipar.</h1>
         <p class="sr-only">Una herramienta para evaluar riesgos éticos y orientar el diseño responsable de videojuegos.</p>
-        <div class="hero-cta">
-          ${heroButtons(hasProject)}
-        </div>
+        <div class="hero-cta">${heroButtons(hasProject)}</div>
       </div>
       <div class="hero-mobile">
         <p>Una herramienta para evaluar riesgos éticos y orientar el diseño responsable de videojuegos.</p>
@@ -326,24 +277,25 @@
     </section>
 
     <section class="section principle">
-      <div class="container">
-        <span class="kicker">00 — Principio</span>
-        <p class="display">No buscamos decidir si un juego es <span class="hl">“bueno” o “malo”</span>. Buscamos comprender qué efectos puede producir y sobre quién.</p>
-        <p class="foot">El resultado no es una sentencia: es un mapa para tomar mejores decisiones.</p>
+      <div class="container principle-grid">
+        <span class="kicker">Principio / 00</span>
+        <p class="display">No buscamos decidir si un juego es <span class="hl">“bueno” o “malo”</span>. Buscamos hacer visibles sus efectos.</p>
+        <p class="foot">El resultado es un mapa para tomar mejores decisiones.</p>
       </div>
     </section>
 
     <section class="section mesh-bg" id="que-es">
       <div class="container about-grid">
         <div>
-          <span class="kicker">¿Qué es?</span>
+          <span class="kicker">Una pausa crítica antes de seguir creando</span>
           <h2 class="display">Kit ético para videojuegos</h2>
-          <p class="about-quote">Diseñando experiencias que consideren a todos los jugadores.</p>
+          <p class="about-quote">Un recorrido colaborativo para reconocer consecuencias, comprender a quiénes afectan y convertir riesgos éticos en decisiones concretas de diseño.</p>
+          <p class="meta-line">04 talleres conectados<br>01 candidatura informada</p>
         </div>
         <div>
-          <p>Una metodología de reflexión para que equipos de desarrollo identifiquen los impactos éticos que pueden surgir de sus decisiones de diseño. No determina si un juego es “bueno” o “malo”: ayuda a entender cómo ciertas mecánicas, sistemas de recompensa, dinámicas sociales o estrategias de retención influyen en distintos tipos de jugadores.</p>
+          <p>Una metodología de reflexión para que equipos de desarrollo identifiquen los impactos éticos que pueden surgir de sus decisiones de diseño. No determina si un juego es “bueno” o “malo”: ayuda a entender cómo ciertas mecánicas, sistemas de recompensa, dinámicas sociales o estrategias de monetización influyen en distintos tipos de jugadores.</p>
           <p>Se inspira en la empatía en diseño: las consecuencias de una experiencia no dependen solo de la intención de quien diseña, sino de quién la vive, desde qué contexto y en qué circunstancias.</p>
-          <p>A través de actividades guiadas, el equipo descubre los valores que transmite su juego, identifica usuarios invisibles, comprende sus experiencias y analiza cómo ciertas decisiones de diseño podrían afectarles.</p>
+          <p>Al final del recorrido, el equipo puede preparar una candidatura al ${esc(CFG.sealName || 'sello')} con las pruebas de los cambios que implementó.</p>
         </div>
       </div>
     </section>
@@ -352,22 +304,21 @@
       <div class="container">
         <div class="phases-head">
           <div>
-            <span class="kicker">Recorrido / 04 fases</span>
+            <span class="kicker">Recorrido / 04 etapas</span>
             <h2 class="display">Un proceso de evaluación continua</h2>
           </div>
-          <p class="muted" style="max-width:38ch;margin:0">Cada fase usa las respuestas de la anterior. Nada se analiza de forma aislada.</p>
+          <p class="muted" style="max-width:38ch;margin:0">Cada etapa usa las respuestas de la anterior. Nada se analiza de forma aislada.</p>
         </div>
         <div class="phase-grid">
           ${D.phases.map((p, i) => `
-            <article class="phase-card">
-              <div class="lvl"><span>LVL ${pad(p.n)}</span>${phaseIcons[i]}</div>
+            <article class="phase-card phase-${p.n}">
+              <div class="lvl"><span>ETAPA ${pad(p.n)}</span>${phaseIcons[i]}</div>
               <div class="tag">${esc(p.tag)}</div>
               <h3>${esc(p.name)}</h3>
               <p>${esc(p.desc)}</p>
-              <div class="tool">${phaseTools[i]}</div>
+              <div class="tool">${esc(p.tool)}</div>
             </article>`).join('')}
         </div>
-
         <div class="save-grid" aria-label="Cómo se guarda tu trabajo">
           <div class="save-item">${I.save}<h3>Autoguardado</h3><p>Cada respuesta se guarda al instante en este navegador. Puedes cerrar la pestaña y volver cuando quieras.</p></div>
           <div class="save-item">${I.device}<h3>Enlace para otro dispositivo</h3><p>Genera un enlace con todo el proyecto y ábrelo en otro computador o celular. Sin cuentas ni servidores.</p></div>
@@ -380,10 +331,10 @@
       <div class="floor" aria-hidden="true"></div>
       <div class="arc" aria-hidden="true"></div>
       <div class="container">
-        <span class="kicker">El kit comienza con una conversación</span>
+        <span class="kicker">Observar antes de decidir</span>
         <h2 class="display">¿Qué experiencia estás poniendo en el mundo?</h2>
-        <p>Reúne a tu equipo, abre el espacio de trabajo y recorran juntos las cuatro fases.</p>
-        <button class="btn btn-primary" data-act="start">${hasProject ? 'Continuar mi proyecto' : 'Abrir espacio de trabajo'} ${I.arrow}</button>
+        <p>Reúne a tu equipo, abre el espacio de trabajo y recorran juntos las cuatro etapas.</p>
+        <button class="btn btn-primary" data-act="start">${hasProject ? 'Continuar checkpoint' : 'Iniciar checkpoint'} ${I.arrow}</button>
       </div>
     </section>
 
@@ -395,7 +346,7 @@
 
   function heroButtons(hasProject) {
     return `
-      <button class="btn btn-primary" data-act="start">${hasProject ? 'Continuar proyecto' : 'Iniciar checkpoint'} ${I.arrow}</button>
+      <button class="btn btn-primary" data-act="start">${hasProject ? 'Continuar checkpoint' : 'Iniciar checkpoint'} ${I.arrow}</button>
       <button class="btn btn-ghost" data-act="resume">${I.folder} Retomar un proyecto</button>`;
   }
 
@@ -405,11 +356,12 @@
   }
   window.addEventListener('scroll', onScrollNav, { passive: true });
 
-  /* ---------- Shell de la app ---------- */
+  /* ---------- Shell ---------- */
   function shellView(body) {
     const pct = progress();
+    const phaseCls = ui.route === 'result' ? 'phase-1' : 'phase-' + ui.phase;
     return `
-    <div class="app-shell">
+    <div class="app-shell ${phaseCls}">
       <header class="app-header">
         <a class="logo" href="#/" aria-label="Ethos, volver al inicio">Ethos<span>.</span></a>
         <div class="project-pill">
@@ -417,33 +369,34 @@
           <strong data-live="name">${esc(project.name || 'Sin nombre')}</strong>
         </div>
         <div class="spacer"></div>
-        <div class="save-state" data-save-state><i></i><span>Guardado</span></div>
+        <div class="save-state" data-save-state><i></i><span>Progreso guardado</span></div>
         <div class="header-actions">
           <button class="btn btn-ghost btn-sm" data-act="projects" title="Mis proyectos">${I.folder}<span class="btn-label">Proyectos</span></button>
           <button class="btn btn-primary btn-sm" data-act="share" title="Guardar o compartir">${I.share}<span class="btn-label">Compartir</span></button>
         </div>
       </header>
 
-      <aside class="sidebar" aria-label="Fases">
-        <span class="kicker plain">Recorrido / 04 fases</span>
+      <aside class="sidebar" aria-label="Etapas">
+        <span class="kicker plain">Recorrido / 04 etapas</span>
         ${D.phases.map((p) => {
           const locked = !canEnter(p.n);
           const active = ui.route === 'phase' && ui.phase === p.n;
-          const done = phaseDone(p.n);
-          return `<button class="step ${active ? 'active' : ''} ${locked ? 'locked' : ''} ${done ? 'done' : ''}" data-act="goto" data-n="${p.n}" ${active ? 'aria-current="step"' : ''}>
-            <span class="num">${pad(p.n)}</span>
-            <span class="lbl"><small>${esc(p.tag)}</small><span>${esc(p.short)}</span></span>
-            ${locked ? I.lock : done ? I.check : ''}
+          const done = stageDone(p.n);
+          return `<button class="step phase-${p.n} ${active ? 'active' : ''} ${locked ? 'locked' : ''} ${done ? 'done' : ''}" data-act="goto" data-n="${p.n}" ${active ? 'aria-current="step"' : ''}>
+            <span class="num">${done ? I.check : pad(p.n)}</span>
+            <span class="lbl"><span>${esc(p.tag)}</span><small>${esc(p.name)}</small></span>
+            ${locked ? I.lock : I.chev}
           </button>`;
         }).join('')}
         <div class="result-link">
           <button class="step ${ui.route === 'result' ? 'active' : ''}" data-act="result">
             <span class="num">→</span>
-            <span class="lbl"><small>Síntesis</small><span>Resultado</span></span>
+            <span class="lbl"><span>Resultado</span><small>Síntesis del recorrido</small></span>
+            ${I.chev}
           </button>
         </div>
         <div class="progress-box">
-          <div class="row"><span>Progreso del kit</span><b>${pct}%</b></div>
+          <div class="row"><span>Progreso</span><b>${pct}%</b></div>
           <div class="bar"><i style="width:${pct}%"></i></div>
           <p>Se guarda solo en este navegador. Usa <b>Compartir</b> para abrirlo en otro dispositivo.</p>
         </div>
@@ -455,618 +408,264 @@
     </div>`;
   }
 
-  function phaseHead(n, title, text, question) {
+  function stageHead(n) {
     const p = D.phases[n - 1];
     return `
-      <header class="phase-head">
-        <span class="kicker">LVL ${pad(n)} · ${esc(p.tag)}</span>
-        <h1 class="display">${title}</h1>
-        <p>${text}</p>
-        ${question ? `<p class="question">${question}</p>` : ''}
+      <header class="stage-head">
+        <div class="stage-num"><small>Etapa</small><strong>${pad(n)}</strong></div>
+        <div>
+          <span class="kicker">${esc(p.tag)}</span>
+          <h1 class="display">${esc(p.name)}</h1>
+        </div>
+        <span class="stage-icon" aria-hidden="true">${phaseIcons[n - 1]}</span>
       </header>`;
   }
 
-  function phaseNav(prev, next, note, nextEnabled) {
+  function block(num, title, note, inner, extra = '') {
     return `
-      <nav class="phase-nav" aria-label="Navegación de fases">
-        ${prev ? `<button class="btn btn-text" data-act="${prev.act}" ${prev.n ? `data-n="${prev.n}"` : ''}>${I.back} ${esc(prev.label)}</button>` : '<span></span>'}
-        ${note ? `<span class="note">${note}</span>` : ''}
-        <button class="btn btn-primary ${nextEnabled ? '' : 'is-disabled'}" data-act="${next.act}" ${next.n ? `data-n="${next.n}"` : ''} ${nextEnabled ? '' : 'aria-disabled="true"'}>${esc(next.label)} ${I.arrow}</button>
+      <section class="block" ${extra}>
+        <header class="block-head">
+          <span class="block-num">${esc(num)}</span>
+          <h2>${esc(title)}</h2>
+          ${note ? `<small>${esc(note)}</small>` : ''}
+        </header>
+        <div class="block-body">${inner}</div>
+      </section>`;
+  }
+
+  function textArea(label, bind, value, opts = {}) {
+    const id = 'f-' + bind.replace(/[^a-z0-9]/gi, '') + (opts.id ? '-' + opts.id.replace(/[^a-z0-9]/gi, '') : '');
+    return `<label class="field" for="${id}"><span class="label">${esc(label)}</span>
+      <textarea id="${id}" class="textarea" data-bind="${bind}" ${opts.id ? `data-id="${esc(opts.id)}"` : ''} ${opts.k ? `data-k="${opts.k}"` : ''} placeholder="${esc(opts.placeholder || '')}">${esc(value || '')}</textarea></label>`;
+  }
+
+  function stageNav(n) {
+    const done = stageDone(n);
+    const pending = checks(n).filter((c) => !c.ok);
+    return `
+      ${pending.length ? `<div class="reqs" aria-label="Pendiente para continuar">
+        <span class="label">Para continuar falta</span>
+        <ul>${pending.map((c) => `<li>${I.alert}${esc(c.label)}</li>`).join('')}</ul></div>` : ''}
+      <nav class="phase-nav" aria-label="Navegación de etapas">
+        <button class="btn btn-text" data-act="${n === 1 ? 'home' : 'goto'}" data-n="${n - 1}">${I.back} ${n === 1 ? 'Introducción' : 'Etapa anterior'}</button>
+        ${n < 4 ? `<button class="btn btn-phase ${done ? '' : 'is-disabled'}" data-act="goto" data-n="${n + 1}" ${done ? '' : 'aria-disabled="true"'}>Continuar a etapa ${pad(n + 1)} ${I.arrow}</button>`
+          : `<button class="btn btn-phase" data-act="result">Ver resultado ${I.arrow}</button>`}
       </nav>`;
   }
 
-  /* ---------- FASE 1 ---------- */
-  function phase1View() {
-    const n = answeredCount();
-    const open = ui.openCard ? D.cards.find((c) => c.id === ui.openCard) : null;
-    return `
-      ${phaseHead(1, 'Descubre los valores de tu juego', 'Los equipos suelen diseñar pensando en entretener, retener o motivar, sin reflexionar sobre los mensajes y comportamientos que esas decisiones transmiten. Descubre qué está premiando tu juego y qué conductas está haciendo deseables.')}
-
-      <section class="panel mission">
-        <div class="mission-tag"><small>Misión activa / 01</small><div>Descubrir lo que tu sistema valora de verdad</div></div>
-        <div class="field">
-          <label for="f-name">Proyecto que entra al checkpoint</label>
-          <input id="f-name" class="input big" data-bind="name" value="${esc(project.name)}" placeholder="Escribe el nombre del videojuego" autocomplete="off">
-        </div>
-        <div class="big-count" aria-label="${n} de 8 cartas interpretadas">${n}<small>/08 cartas interpretadas</small></div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <div>
-            <span class="kicker">Baraja de preguntas sorpresa</span>
-            <h2>Elijan una carta. Conversen antes de responder.</h2>
-            <p>Cada pregunta lleva la conversación hacia un valor. Pueden marcar más de una alternativa: una respuesta puede revelar varios valores.</p>
-          </div>
-          <button class="btn btn-ghost btn-sm" data-act="card-random">${I.shuffle} Sacar una carta al azar</button>
-        </div>
-        <div class="deck">
-          ${D.cards.map((c, i) => cardTile(c, i)).join('')}
-        </div>
-      </section>
-
-      ${open ? openCardView(open) : ''}
-
-      ${valuesPanel()}
-
-      ${phaseNav({ act: 'home', label: 'Introducción' }, { act: 'goto', n: 2, label: 'Continuar a fase 02' },
-        n >= 4 ? (activeValues().length ? '' : 'Selecciona al menos un valor para continuar.') : 'Revela y responde al menos 4 cartas.', req[2]())}
-    `;
+  /* ---------- ETAPA 01 · Intencionalidad ---------- */
+  function pickGrid(type, selected) {
+    return `<div class="pick-grid">${pillarsOf(type).map((p) => {
+      const on = selected.includes(p.id);
+      return `<button class="pick ${on ? 'on' : ''}" data-act="pillar" data-type="${type}" data-id="${p.id}" aria-pressed="${on}">
+        <span><small>${esc(D.typeLabels[type])}</small><strong>${esc(p.label)}</strong></span>
+        <span class="box">${on ? I.check : I.plus}</span></button>`;
+    }).join('')}</div>`;
   }
 
-  function cardTile(c, i) {
-    const a = answer(c.id);
-    const revealed = project.phase1.revealed.includes(c.id);
-    const answered = (a?.options || []).length > 0;
-    const isOpen = ui.openCard === c.id;
-    const vals = answered ? [...new Set(a.options.flatMap((k) => c.options[k]?.values || []))] : [];
-    const cls = ['qcard', revealed ? 'revealed' : '', answered ? 'answered' : '', isOpen ? 'is-open' : ''].join(' ');
+  function stage1View() {
+    const mechs = availableMechanics();
+    const act = activeConsequences();
+    return `
+      ${stageHead(1)}
+      ${block('01', 'Pilares del diseño', 'Seleccionen lo que guía el juego', `
+        <label class="field project-field" for="f-name"><span class="label">Proyecto</span>
+          <input id="f-name" class="input line" data-bind="name" value="${esc(project.name)}" placeholder="Nombre del videojuego" autocomplete="off"></label>
+        ${pickGrid('value', s1().values)}`)}
+      ${block('02', 'Métodos de monetización', 'Al menos uno', pickGrid('monetization', s1().monetization))}
+      ${block('03', 'Mecánicas presentes', `${s1().mechanics.filter((m) => mechs.includes(m)).length} seleccionadas`,
+        mechs.length ? `<div class="mech-grid">${mechs.map((m) => {
+          const on = s1().mechanics.includes(m);
+          return `<button class="mech ${on ? 'on' : ''}" data-act="mechanic" data-id="${esc(m)}" aria-pressed="${on}">${esc(m)}<span class="box">${on ? I.check : '+'}</span></button>`;
+        }).join('')}</div>` : '<div class="empty">Seleccionen pilares o métodos de monetización para ver sus mecánicas.</div>')}
+      ${block('04', 'Revelar consecuencias', 'Una a una', act.length ? `
+        <p class="hint">Revelen cada riesgo y decidan en equipo cuán intencionado es: ¿es parte central del diseño, un efecto buscado pero secundario, o algo que no se previó?</p>
+        <div class="cons-grid">${act.map(consCard).join('')}</div>` : '<div class="empty">Seleccionen mecánicas para revelar sus consecuencias.</div>')}
+      ${intentBoard(act)}
+      ${stageNav(1)}`;
+  }
+
+  function consCard(c) {
+    const revealed = s1().revealed.includes(c.id);
     if (!revealed) {
-      return `<button class="${cls}" data-act="card-open" data-id="${c.id}" data-card="${c.id}" aria-label="Voltear carta ${pad(i + 1)}">
-        <span class="face back"><span class="corner tl"></span><span class="corner br"></span><span class="n">${pad(i + 1)}</span>
-        <small>Checkpoint</small><span class="q">?</span><small>Voltear carta</small></span></button>`;
+      return `<button class="cons hidden-card" data-act="reveal" data-id="${c.id}" data-flip="${c.id}">
+        ${I.alert}<strong>Revelar riesgo</strong><small>${esc(c.mechanic)}</small></button>`;
     }
-    return `<button class="${cls}" data-act="card-open" data-id="${c.id}" data-card="${c.id}" aria-label="Carta ${pad(i + 1)}: ${esc(c.title)}">
-      <span class="face front">
-        <small>${pad(i + 1)} / ${answered ? 'Respondida' : 'Pregunta'}</small>
-        <strong>${esc(c.title)}</strong>
-        <span class="chips">${answered ? (vals.length ? vals.map((v) => `<span>${esc(vName(v))}</span>`).join('') : '<span>Sin valor asociado</span>') : '<span>Iniciar conversación →</span>'}</span>
-      </span></button>`;
+    const cur = s1().intent[c.id];
+    return `<article class="cons revealed ${cur ? 'placed' : ''}" data-flip="${c.id}">
+      <small>${esc(c.source)} / ${esc(c.mechanic)}</small>
+      <strong>${esc(c.text)}</strong>
+      <div class="levels" role="group" aria-label="Intencionalidad">
+        ${D.intentionality.map((l) => `<button class="level ${cur === l.id ? 'on' : ''}" data-act="intent" data-id="${c.id}" data-level="${l.id}" aria-pressed="${cur === l.id}">${esc(l.label)}</button>`).join('')}
+      </div></article>`;
   }
 
-  function openCardView(c) {
-    const i = D.cards.indexOf(c);
-    const a = answer(c.id) || { options: [], note: '' };
+  function intentBoard(act) {
+    return `<section class="board" aria-label="Clasificación por intencionalidad">
+      ${D.intentionality.map((l) => {
+        const list = act.filter((c) => s1().intent[c.id] === l.id);
+        return `<div class="board-col"><span class="label phase-color">${esc(l.label)}</span>
+          <div class="board-items">${list.map((c) => `<span>${esc(c.text)}</span>`).join('') || '<em>—</em>'}</div></div>`;
+      }).join('')}</section>`;
+  }
+
+  /* ---------- ETAPA 02 · Situaciones ---------- */
+  function stage2View() {
+    const lm = levelMechanics();
+    const cards = situationCards();
+    const A = activeActors();
     return `
-      <section class="panel glow open-card" id="open-card" aria-labelledby="oc-title">
-        <div class="spine"><small>Carta</small><span class="num">${pad(i + 1)}</span><small>Conversación guiada</small></div>
-        <div class="body">
+      ${stageHead(2)}
+      ${block('01', 'Mecánicas a observar', 'Una de cada nivel', `<div class="obs-grid">${lm.map((x) => `
+        <article class="obs"><span class="label phase-color">${esc(levelLabel(x.level))}</span>
+        <strong>${esc(x.mechanics[0] || 'Sin mecánica asignada')}</strong></article>`).join('')}</div>`)}
+      ${block('02', 'Ficha del jugador ideal', 'Punto de comparación', `<div class="two">
+        ${textArea('¿Qué jugador es ideal para esta experiencia?', 'idealPlayer', s2().idealPlayer)}
+        ${textArea('¿Qué lo motiva a jugar?', 'motivation', s2().motivation)}</div>`)}
+      ${block('03', 'Cartas de situación', 'Cada participante toma una al azar', cards.length ? `
+        <div class="block-tools"><button class="btn btn-ghost btn-sm" data-act="draw-random">${I.shuffle} Tomar una carta al azar</button>
+          <span class="counter"><b>${A.length}</b> actores activos</span></div>
+        <div class="sit-grid">${cards.map(sitCard).join('')}</div>` : '<div class="empty">Completen la etapa 01 para generar las cartas.</div>')}
+      ${A.map((a, i) => analysisBlock(a, i)).join('')}
+      ${stageNav(2)}`;
+  }
+
+  function sitCard(c) {
+    const drawn = s2().drawn.includes(c.key);
+    const discarded = s2().discarded.includes(c.key);
+    if (!drawn) {
+      return `<button class="sit hidden-card" data-act="draw" data-id="${esc(c.key)}" data-flip="${esc(c.key)}">
+        ${I.users}<strong>Tomar carta</strong><small>${esc(c.mechanic)}</small></button>`;
+    }
+    return `<article class="sit drawn ${discarded ? 'discarded' : ''}" data-flip="${esc(c.key)}">
+      <small class="phase-color">${esc(c.mechanic)}</small>
+      <strong>${esc(c.actor)}</strong>
+      <p>${esc(c.situation)}</p>
+      <button class="btn btn-sm ${discarded ? 'btn-ghost' : 'btn-outline'}" data-act="discard" data-id="${esc(c.key)}">${discarded ? 'Actor descartado · recuperar' : 'Descartar si es similar al ideal'}</button>
+    </article>`;
+  }
+
+  function analysisBlock(a, i) {
+    const an = analysis(a.id);
+    return block('A' + (i + 1), 'Análisis · ' + a.actor, a.mechanic, `
+      <div class="two">${D.analysisQuestions.map((q) => textArea(q.q, 'an', an[q.id], { id: a.id, k: q.id })).join('')}</div>
+      <label class="vuln-box" for="vuln-${i}">
+        <span class="label phase-color">Vulnerabilidad en una frase · incluye al usuario afectado</span>
+        <textarea id="vuln-${i}" data-bind="an" data-id="${esc(a.id)}" data-k="vulnerability" placeholder="Nuestro juego permite que…">${esc(an.vulnerability || '')}</textarea>
+      </label>`);
+  }
+
+  /* ---------- ETAPA 03 · Prioridad ---------- */
+  function stage3View() {
+    const V = vulnerabilities();
+    if (!ui.selectedVuln || !V.some((v) => v.id === ui.selectedVuln)) ui.selectedVuln = (V.find((v) => !risk(v.id)) || V[0] || {}).id || null;
+    const P = prioritized();
+    return `
+      ${stageHead(3)}
+      <section class="risk-layout">
+        <div class="block side">
+          <div class="block-body">
+            <span class="kicker">Vulnerabilidades</span>
+            <p class="hint">Selecciona una frase y posiciónala en la matriz.</p>
+            <div class="vuln-list">${V.map((v, i) => `
+              <button class="vuln ${ui.selectedVuln === v.id ? 'on' : ''} ${risk(v.id) ? 'placed' : ''}" data-act="select-vuln" data-id="${esc(v.id)}" aria-pressed="${ui.selectedVuln === v.id}">
+                <small class="phase-color">V-${pad(i + 1)}${risk(v.id) ? ` · P${risk(v.id).probability} G${risk(v.id).severity}` : ''}</small><strong>${esc(v.phrase)}</strong></button>`).join('')}</div>
+          </div>
+        </div>
+        <div class="block matrix-box">
+          <div class="block-body">
+            <div class="axis top"><span>Gravedad alta</span><span>Prioridad crítica</span></div>
+            <div class="risk-matrix">${[3, 2, 1].map((sev) => [1, 2, 3].map((prob) => {
+              const here = V.filter((v) => risk(v.id)?.probability === prob && risk(v.id)?.severity === sev);
+              return `<button class="cell" data-heat="${prob + sev}" data-act="place" data-p="${prob}" data-s="${sev}" aria-label="Probabilidad ${prob}, gravedad ${sev}">
+                <small>P${prob} · G${sev}</small>${here.map((v) => `<span class="tok">${esc(v.actor)}</span>`).join('')}</button>`;
+            }).join('')).join('')}</div>
+            <div class="axis"><span>Probabilidad baja</span><span>Probabilidad alta</span></div>
+          </div>
+        </div>
+        <div class="prompts">
+          ${promptCard('Para definir gravedad', D.severityPrompts)}
+          ${promptCard('Para definir probabilidad', D.probabilityPrompts)}
+        </div>
+      </section>
+      ${block('P', 'Orden de prioridad', 'Resultado de la matriz', `<div class="prio-list">${P.map((v, i) => `
+        <div class="prio-row"><span class="phase-color">${pad(i + 1)}</span>
+          <span><strong>${esc(v.phrase)}</strong><small>${esc(v.mechanic)} · ${esc(v.actor)}</small></span>
+          <b class="phase-color">${risk(v.id) ? `${risk(v.id).probability + risk(v.id).severity}/6` : '—'}</b></div>`).join('')}</div>`)}
+      ${stageNav(3)}`;
+  }
+
+  function promptCard(title, prompts) {
+    return `<article class="block prompt"><div class="block-body"><span class="label phase-color">${esc(title)}</span>
+      <ul>${prompts.map((p) => `<li>${I.chev}${esc(p)}</li>`).join('')}</ul></div></article>`;
+  }
+
+  /* ---------- ETAPA 04 · Estrategia ---------- */
+  function stage4View() {
+    const V = prioritized();
+    const s4 = project.s4;
+    const ready = filled(s4.contactEmail) && /.+@.+\..+/.test(s4.contactEmail) && s4.evidence.length > 0;
+    return `
+      ${stageHead(4)}
+      ${V.map((v, i) => {
+        const st = strategy(v.id);
+        return block('S' + (i + 1), 'Ficha de estrategia', `${v.actor} · ${v.mechanic}`, `
+          <div class="vuln-box static"><span class="label phase-color">Vulnerabilidad que aborda</span><strong>${esc(v.phrase)}</strong></div>
+          <div class="two">
+            ${D.strategyFields.map((f) => textArea(f.q, 'st', st[f.id], { id: v.id, k: f.id, placeholder: f.placeholder })).join('')}
+            <label class="field" for="owner-${i}"><span class="label">Responsable de implementar</span>
+              <input id="owner-${i}" class="input" data-bind="st" data-id="${esc(v.id)}" data-k="owner" value="${esc(st.owner || '')}" placeholder="Nombre, rol o equipo"></label>
+          </div>`);
+      }).join('')}
+
+      <section class="seal">
+        <div class="seal-grid">
           <div>
-            <span class="kicker">Pregunta revelada</span>
-            <h2 id="oc-title">${esc(c.title)}</h2>
+            <span class="kicker">Candidatura al ${esc(CFG.sealName || 'sello')}</span>
+            <h2 class="display">Prueba los cambios realizados</h2>
+            <p>Reúnan capturas, documentos o prototipos que demuestren cómo se implementaron las estrategias. Esta página no sube archivos: prepara la candidatura con un código de referencia para que la envíen por correo con las pruebas adjuntas.</p>
           </div>
-          <p class="hint">${esc(c.hint)}</p>
-          <div class="options" role="group" aria-label="Alternativas">
-            ${c.options.map((o, k) => {
-              const on = a.options.includes(k);
-              return `<button class="option ${on ? 'on' : ''}" data-act="opt" data-id="${c.id}" data-k="${k}" aria-pressed="${on}">
-                <span class="top"><span>${esc(o.label)}</span><span class="box">${I.check}</span></span>
-                <span class="reveals">Puede revelar<b>${o.values.length ? o.values.map((v) => esc(vName(v))).join(' · ') : '—'}</b></span>
-              </button>`;
-            }).join('')}
-          </div>
-          <div class="field">
-            <label for="note-${c.id}">Notas de la conversación (opcional)</label>
-            <textarea id="note-${c.id}" class="textarea" data-bind="note" data-id="${c.id}" placeholder="¿Qué debatió el equipo? ¿Hubo desacuerdos?">${esc(a.note || '')}</textarea>
-          </div>
-          <div class="card-actions">
-            <button class="btn btn-text" data-act="card-close">Cerrar carta</button>
-            <button class="btn btn-primary" data-act="card-next">${nextUnansweredCard(c.id) ? 'Siguiente carta' : 'Listo'} ${I.arrow}</button>
+          <div class="seal-form">
+            <label class="field" for="f-email"><span class="label">Correo de contacto</span>
+              <input id="f-email" type="email" class="input" data-bind="contactEmail" value="${esc(s4.contactEmail)}" placeholder="equipo@estudio.com" autocomplete="email"></label>
+            <label class="drop">
+              ${I.upload}<strong>Seleccionar pruebas</strong><small>JPG, PNG, WEBP o PDF · máximo 5 archivos</small>
+              <input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" multiple class="sr-only" data-evidence>
+            </label>
+            ${s4.evidence.length ? `<div class="evidence">${s4.evidence.map((f) => `<span>${I.file}${esc(f.name)}</span>`).join('')}</div>` : ''}
           </div>
         </div>
-      </section>`;
-  }
-
-  function nextUnansweredCard(exceptId) {
-    return D.cards.find((c) => c.id !== exceptId && !(answer(c.id)?.options || []).length) || null;
-  }
-
-  function valuesPanel() {
-    const scores = valueScores();
-    const active = activeValues();
-    const max = scores[0]?.score || 1;
-    const responses = Object.values(project.phase1.answers).reduce((s, a) => s + (a.options || []).length, 0);
-    return `
-      <section class="panel">
-        <div class="panel-head">
-          <div>
-            <span class="kicker">Hallazgos en tiempo real</span>
-            <h2>Valores detectados</h2>
+        ${s4.reference ? `
+          <div class="seal-done">
+            <span><strong>Candidatura preparada</strong><small>Guarda esta referencia para el seguimiento y envíala junto a las pruebas.</small></span>
+            <strong class="ref">${esc(s4.reference)}</strong>
           </div>
-          <span class="counter"><b>${scores.length}</b> valores / <b>${responses}</b> respuestas</span>
-        </div>
-        ${scores.length ? `
-          <div class="label" style="margin-bottom:12px">Tus valores más priorizados son:</div>
-          <div class="ranking">
-            ${scores.map((s, i) => `
-              <div class="rank-row ${active.includes(s.id) ? '' : 'off'}">
-                <span class="pos">${pad(i + 1)}</span>
-                <span class="name">${esc(vName(s.id))}</span>
-                <span class="meter"><i style="width:${Math.round((s.score / max) * 100)}%"></i></span>
-                <span class="score">${s.score}</span>
-              </div>`).join('')}
-          </div>
-          <div class="label" style="margin:26px 0 12px">Valores que llevarán a la fase de tensiones (toca para incluir o quitar)</div>
-          <div class="value-cloud">
-            ${scores.map((s) => {
-              const on = active.includes(s.id);
-              return `<button class="vchip ${on ? 'on' : ''}" data-act="value-toggle" data-id="${s.id}" aria-pressed="${on}"><span class="tick">${I.check}</span>${esc(vName(s.id))} <b>${s.score}</b></button>`;
-            }).join('')}
-          </div>` : '<div class="empty">Las primeras respuestas aparecerán aquí como un mapa de valores.</div>'}
-      </section>`;
-  }
-
-  /* ---------- FASE 2 ---------- */
-  function phase2View() {
-    const list = actors();
-    return `
-      ${phaseHead(2, 'Identifica usuarios no previstos', 'Los videojuegos rara vez los usa solo el público objetivo. El acceso digital, las redes sociales, las transmisiones en línea o un dispositivo compartido pueden llevar la experiencia a personas muy distintas de las imaginadas. Cada “fuga” es un usuario no previsto.', '¿Quién podría llegar aquí sin que yo lo haya imaginado?')}
-
-      <section class="panel">
-        <div class="field">
-          <label for="f-target">Usuario objetivo (tu definición actual)</label>
-          <input id="f-target" class="input big" data-bind="target" value="${esc(project.targetUser)}" placeholder="Ej: Hombre, 25 años, jugador habitual de RPG" autocomplete="off">
-        </div>
+          <div class="seal-actions">
+            <button class="btn btn-phase" data-act="seal-mail">${I.mail} Enviar por correo</button>
+            <button class="btn btn-ghost" data-act="export">${I.download} Descargar expediente</button>
+            <button class="btn btn-ghost" data-act="result">${I.print} Ver resultado / PDF</button>
+          </div>` : `
+          <button class="btn btn-phase wide ${ready ? '' : 'is-disabled'}" data-act="seal-prepare" ${ready ? '' : 'aria-disabled="true"'}>${I.shield} Preparar candidatura al sello</button>
+          ${ready ? '' : '<p class="hint center">Ingresa un correo de contacto y selecciona al menos un archivo de prueba.</p>'}`}
       </section>
-
-      <div class="two-col">
-        <section class="panel">
-          <div class="panel-head" style="margin-bottom:8px">
-            <div><span class="kicker">Radar de fugas</span><h2>Mapa de usuarios</h2></div>
-            <span class="counter"><b>${list.length}</b> actores</span>
-          </div>
-          <div class="radar-wrap">${radarSvg()}</div>
-          <div class="legend"><span><i></i>Vulnerabilidad baja</span><span><i style="border-color:var(--warn)"></i>Media</span><span><i style="border-color:var(--danger)"></i>Alta</span></div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-head">
-            <div><span class="kicker">Personajes desbloqueados</span><h2>Usuarios invisibles</h2>
-            <p>Describe a cada persona: ¿qué la hace distinta del usuario objetivo?</p></div>
-          </div>
-          ${list.length ? `<div class="actor-list">${list.map(actorEditor).join('')}</div>`
-            : '<div class="empty">Agrega usuarios desde el radar de fugas o las cartas “¿Y si…?”.</div>'}
-        </section>
-      </div>
-
-      <section class="panel">
-        <div class="panel-head">
-          <div><span class="kicker">Cartas “¿Y si…?”</span><h2>Perfiles inesperados</h2>
-          <p>Toca una carta para desbloquear ese perfil como actor.</p></div>
-        </div>
-        <div class="whatif">
-          ${D.whatIf.map((w, i) => {
-            const on = list.some((a) => a.src === 'w' + i);
-            return `<button class="wcard ${on ? 'on' : ''}" data-act="whatif" data-k="${i}" aria-pressed="${on}"><strong>${esc(w.q)}</strong><small>${on ? 'Desbloqueado ✓' : dimName(w.dim)}</small></button>`;
-          }).join('')}
-        </div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <div><span class="kicker">Dimensiones de diversidad</span><h2>¿Quién queda fuera de nuestra definición?</h2>
-          <p>Recorre cada dimensión. Agrega las fugas que reconozcas o escribe las tuyas.</p></div>
-        </div>
-        <div class="dims">
-          ${D.dimensions.map((d) => {
-            const count = list.filter((a) => a.dim === d.id).length;
-            return `<div class="dim">
-              <h3>${esc(d.name)} <span>${count ? count + ' fuga' + (count > 1 ? 's' : '') : ''}</span></h3>
-              <div class="chips">
-                ${d.suggestions.map((s, k) => {
-                  const on = list.some((a) => a.src === d.id + ':' + k);
-                  return `<button class="chip ${on ? 'on' : ''}" data-act="sugg" data-dim="${d.id}" data-k="${k}" aria-pressed="${on}">${on ? I.check : I.plus}${esc(s)}</button>`;
-                }).join('')}
-              </div>
-              <form class="add-row" data-form="custom-actor" data-dim="${d.id}">
-                <input class="input" name="name" placeholder="Otra fuga…" aria-label="Agregar otra fuga en ${esc(d.name)}" autocomplete="off">
-                <button class="icon-btn" type="submit" aria-label="Agregar">${I.plus}</button>
-              </form>
-            </div>`;
-          }).join('')}
-        </div>
-      </section>
-
-      ${phaseNav({ act: 'goto', n: 1, label: 'Fase 01' }, { act: 'goto', n: 3, label: 'Continuar a fase 03' },
-        list.length >= 2 ? '' : 'Identifica al menos 2 usuarios no previstos.', req[3]() && req[2]())}
-    `;
-  }
-
-  function actorEditor(a) {
-    return `
-      <div class="actor">
-        <div class="actor-top">
-          <span class="badge v${a.vuln}" data-live="badge-${a.id}">${actorCode(a.id)}</span>
-          <input class="input" data-bind="actor-name" data-id="${a.id}" value="${esc(a.name)}" aria-label="Nombre del actor">
-          <button class="icon-btn" data-act="actor-del" data-id="${a.id}" aria-label="Eliminar actor">${I.x}</button>
-        </div>
-        <div class="actor-meta">
-          <select class="select" data-bind="actor-dim" data-id="${a.id}" aria-label="Dimensión">
-            ${D.dimensions.map((d) => `<option value="${d.id}" ${d.id === a.dim ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
-          </select>
-          <span class="seg-wrap">Vulnerab.
-            <span class="seg">${[1, 2, 3].map((v) => `<button class="${a.vuln === v ? 'on' : ''}" data-act="actor-vuln" data-id="${a.id}" data-v="${v}" aria-label="Vulnerabilidad ${D.vulnLabels[v]}">${D.vulnLabels[v]}</button>`).join('')}</span>
-          </span>
-        </div>
-        <textarea class="textarea" data-bind="actor-desc" data-id="${a.id}" placeholder="¿Qué factores específicos tiene? ¿Cómo llegó al juego?">${esc(a.desc || '')}</textarea>
-      </div>`;
-  }
-
-  function radarSvg() {
-    const dims = D.dimensions;
-    const R = 200;
-    const rings = [80, 140, 200];
-    const ang = (i) => (Math.PI * 2 * i) / dims.length - Math.PI / 2;
-    const pt = (r, a) => [Math.cos(a) * r, Math.sin(a) * r];
-    const poly = (r) => dims.map((_, i) => pt(r, ang(i)).map((n) => n.toFixed(1)).join(',')).join(' ');
-    const groups = {};
-    actors().forEach((a) => {
-      const k = a.dim + ':' + a.vuln;
-      (groups[k] = groups[k] || []).push(a);
-    });
-    const nodes = [];
-    Object.values(groups).forEach((g) => {
-      g.forEach((a, j) => {
-        const di = Math.max(0, dims.findIndex((d) => d.id === a.dim));
-        const r = rings[a.vuln - 1] || 140;
-        const spread = (j - (g.length - 1) / 2) * (0.24 * (140 / r));
-        const [x, y] = pt(r, ang(di) + spread);
-        nodes.push({ a, x, y });
-      });
-    });
-    const target = (project.targetUser || 'Usuario objetivo').trim();
-    const words = target.split(/\s+/);
-    const lines = [];
-    let line = '';
-    words.forEach((w) => {
-      if ((line + ' ' + w).trim().length > 14 && line) { lines.push(line); line = w; } else line = (line + ' ' + w).trim();
-    });
-    if (line) lines.push(line);
-    const shown = lines.slice(0, 4);
-    if (lines.length > 4) shown[3] = shown[3].replace(/.{0,2}$/, '…');
-    return `
-      <svg class="radar" viewBox="-320 -262 640 530" role="img" aria-label="Radar con ${actors().length} usuarios no previstos alrededor del usuario objetivo">
-        ${rings.map((r) => `<polygon class="ring" points="${poly(r)}"/>`).join('')}
-        ${dims.map((d, i) => {
-          const [x, y] = pt(R, ang(i));
-          const [lx, ly] = pt(R + 30, ang(i));
-          const anchor = Math.abs(lx) < 20 ? 'middle' : lx > 0 ? 'start' : 'end';
-          const parts = d.name.length > 12 && d.name.includes(' ') ? [d.name.slice(0, d.name.indexOf(' ')), d.name.slice(d.name.indexOf(' ') + 1)] : [d.name];
-          const y0 = ly + 4 - (parts.length - 1) * 6.5;
-          return `<line class="spoke" x1="0" y1="0" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>
-            <text class="dim-label" x="${lx.toFixed(1)}" y="${y0.toFixed(1)}" text-anchor="${anchor}">${parts.map((t, k) => `<tspan x="${lx.toFixed(1)}" dy="${k ? 13 : 0}">${esc(t)}</tspan>`).join('')}</text>`;
-        }).join('')}
-        ${nodes.map((n) => `<line class="link" x1="0" y1="0" x2="${n.x.toFixed(1)}" y2="${n.y.toFixed(1)}"/>`).join('')}
-        <circle class="core" r="58"/>
-        <text class="core-text" text-anchor="middle" y="${(-(shown.length - 1) * 7 + 4).toFixed(0)}">
-          ${shown.map((l, i) => `<tspan x="0" dy="${i ? 14 : 0}">${esc(l)}</tspan>`).join('')}
-        </text>
-        ${nodes.map((n) => `<g><title>${esc(n.a.name)} · ${esc(dimName(n.a.dim))} · vulnerabilidad ${D.vulnLabels[n.a.vuln].toLowerCase()}</title>
-          <circle class="actor-dot v${n.a.vuln}" cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="15"/>
-          <text class="actor-num" x="${n.x.toFixed(1)}" y="${(n.y + 3.5).toFixed(1)}" text-anchor="middle">${actorCode(n.a.id)}</text></g>`).join('')}
-      </svg>`;
-  }
-
-  /* ---------- FASE 3 ---------- */
-  function phase3View() {
-    const vals = bubbleValues();
-    const stats = valueTensionStats();
-    const ts = tensions().slice().sort((a, b) => priority(b) - priority(a));
-    const sel = ui.selectedActor && actorById(ui.selectedActor) ? actorById(ui.selectedActor) : null;
-    const focus = focusValue();
-    return `
-      ${phaseHead(3, 'Detecta tensiones éticas', 'La intención no es eliminar los valores del juego, sino reconocer cuándo un objetivo de diseño puede entrar en tensión con el bienestar de quien juega.', '¿Qué valor que buscas potenciar podría generar consecuencias negativas en cada usuario?')}
-
-      <section class="panel">
-        <div class="panel-head">
-          <div><span class="kicker">Mapa de tensiones</span><h2>Conecta valores y usuarios</h2>
-          <p>Arrastra cada actor hacia los valores que podrían afectarle (o tócalo y luego toca la burbuja). La burbuja crece con cada actor que recibe.</p></div>
-        </div>
-        <div class="tray" aria-label="Actores">
-          ${actors().map((a) => `<button class="tray-actor ${sel && sel.id === a.id ? 'on' : ''}" draggable="true" data-drag-actor="${a.id}" data-act="actor-select" data-id="${a.id}" aria-pressed="${sel && sel.id === a.id}">
-            <span class="badge v${a.vuln}">${actorCode(a.id)}</span>${esc(a.name)}</button>`).join('')}
-        </div>
-        <div class="bubbles" aria-label="Valores">
-          ${vals.map((v) => {
-            const c = stats[v]?.count || 0;
-            const size = Math.round(120 + c * 26 + Math.min(stats[v]?.sum || 0, 60));
-            const toks = tensions().filter((t) => t.valueId === v);
-            return `<button class="bubble ${c ? '' : 'empty-b'} ${sel ? 'armed' : ''} ${focus === v ? 'focus' : ''}" style="--s:${size}px" data-drop-value="${v}" data-act="bubble" data-id="${v}" aria-label="${esc(vName(v))}: ${c} actores">
-              <span class="vname">${esc(vName(v))}</span>
-              <span class="vrisk">→ ${esc(D.values[v].risk)}</span>
-              ${c ? `<span class="tokens">${toks.map((t) => `<span>${actorCode(t.actorId)}</span>`).join('')}</span>` : '<span class="vrisk">suelta aquí</span>'}
-            </button>`;
-          }).join('')}
-        </div>
-        ${sel ? `
-          <div class="panel" style="padding:18px;margin-top:6px">
-            <span class="kicker">Preguntas guía · ${esc(actorCode(sel.id))} ${esc(sel.name)}</span>
-            <ul class="guide">
-              ${vals.map((v) => `<li><b>${esc(vName(v))}:</b> ${esc(D.values[v].q.replace('{a}', '“' + sel.name + '”'))}</li>`).join('')}
-            </ul>
-          </div>` : `<p class="axis-note">Tip: selecciona un actor para ver preguntas guía que ayudan a empatizar y decidir dónde ubicarlo.</p>`}
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <div><span class="kicker">Valor → Usuario → Consecuencia</span><h2>Tensiones detectadas</h2>
-          <p>Ajusta la consecuencia y califica cada tensión. La prioridad combina frecuencia × intensidad × vulnerabilidad del usuario.</p></div>
-          <span class="counter"><b>${ts.length}</b> tensiones</span>
-        </div>
-        ${ts.length ? `<div class="tension-list">${ts.map(tensionRow).join('')}</div>` : '<div class="empty">Aún no hay tensiones. Ubica actores dentro de las burbujas de valores.</div>'}
-      </section>
-
-      ${ts.length ? `
-      <div class="two-col">
-        <section class="panel">
-          <div class="panel-head"><div><span class="kicker">Matriz de impacto</span><h2>Frecuencia × intensidad</h2></div></div>
-          ${impactMatrix(ts)}
-          <p class="axis-note">El color de cada celda indica la severidad; la vulnerabilidad del usuario sube la prioridad final.</p>
-        </section>
-        <section class="panel">
-          <div class="panel-head"><div><span class="kicker">Balanza ética</span><h2>Valor para el juego vs. bienestar</h2></div></div>
-          ${balanceView()}
-        </section>
-      </div>
-
-      <section class="panel glow">
-        <div class="panel-head">
-          <div><span class="kicker">Decisión del equipo</span><h2>Elijan la burbuja que van a trabajar</h2>
-          <p>Seleccionen el valor con más peso sobre sus usuarios. Será el punto de partida del plan de acción.</p></div>
-        </div>
-        <div class="focus-pick">
-          ${Object.entries(stats).sort((a, b) => b[1].count - a[1].count || b[1].sum - a[1].sum).map(([v, s]) =>
-            `<button class="vchip ${focus === v ? 'on' : ''}" data-act="focus" data-id="${v}" aria-pressed="${focus === v}"><span class="tick">${I.check}</span>${esc(vName(v))} <b>${s.count}</b></button>`).join('')}
-        </div>
-      </section>` : ''}
-
-      ${phaseNav({ act: 'goto', n: 2, label: 'Fase 02' }, { act: 'goto', n: 4, label: 'Continuar a fase 04' },
-        ts.length ? '' : 'Crea al menos una tensión.', req[4]() && canEnter(3))}
-    `;
-  }
-
-  function seg(act, id, current, labels) {
-    return `<span class="seg">${[1, 2, 3].map((v) => `<button class="${current === v ? 'on' : ''}" data-act="${act}" data-id="${id}" data-v="${v}">${labels[v - 1]}</button>`).join('')}</span>`;
-  }
-
-  function tensionRow(t) {
-    const a = actorById(t.actorId);
-    const p = priority(t);
-    const lv = prioLevel(p);
-    return `
-      <div class="tension">
-        <div class="path">
-          <span class="val">${esc(vName(t.valueId))}</span><span class="arrow">→</span>
-          <span class="badge v${a.vuln}" style="width:26px;height:26px;font-size:10px">${actorCode(a.id)}</span>${esc(a.name)}
-          <span class="arrow">→</span><span data-live="cons-${t.id}">${esc(t.consequence || '…')}</span>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <span class="prio l${lv.n}">${lv.label} · ${p}</span>
-          <button class="icon-btn" data-act="tension-del" data-id="${t.id}" aria-label="Quitar tensión">${I.x}</button>
-        </div>
-        <div class="controls">
-          <input class="input" data-bind="cons" data-id="${t.id}" value="${esc(t.consequence)}" aria-label="Consecuencia posible" placeholder="Consecuencia posible">
-          <span class="seg-wrap">Frecuencia ${seg('t-freq', t.id, t.freq, ['Rara', 'A veces', 'Seguido'])}</span>
-          <span class="seg-wrap">Intensidad ${seg('t-int', t.id, t.intensity, ['Leve', 'Media', 'Grave'])}</span>
-        </div>
-      </div>`;
-  }
-
-  function impactMatrix(ts) {
-    const rows = [3, 2, 1];
-    const intLbl = ['Leve', 'Media', 'Grave'];
-    const frLbl = ['Rara', 'A veces', 'Seguido'];
-    let html = '<div class="matrix">';
-    rows.forEach((fr) => {
-      html += `<div class="ylab">${frLbl[fr - 1]}</div>`;
-      [1, 2, 3].forEach((it) => {
-        const heat = fr * it >= 9 ? 4 : fr * it >= 6 ? 3 : fr * it >= 3 ? 2 : 1;
-        const cell = ts.filter((t) => t.freq === fr && t.intensity === it);
-        html += `<div class="cell" data-heat="${heat}">${cell.map((t) => `<span class="mtok" title="${esc(vName(t.valueId))} → ${esc(actorById(t.actorId).name)}">${actorCode(t.actorId)} · ${esc(vName(t.valueId).split(' ')[0])}</span>`).join('')}</div>`;
-      });
-    });
-    html += '<div></div>' + intLbl.map((l) => `<div class="xlab">${l}</div>`).join('') + '</div>';
-    return `<div class="label" style="margin-bottom:8px">↑ Frecuencia · Intensidad →</div>` + html;
-  }
-
-  function balanceView() {
-    const scores = Object.fromEntries(valueScores().map((s) => [s.id, s.score]));
-    const stats = valueTensionStats();
-    const vals = Object.keys(stats);
-    const maxScore = Math.max(1, ...vals.map((v) => scores[v] || 0));
-    const maxRisk = Math.max(1, ...vals.map((v) => stats[v].sum));
-    return `
-      <div class="bal-legend"><span></span><span>Valor para el juego</span><span>Riesgo al bienestar</span></div>
-      <div class="balance">
-        ${vals.map((v) => `
-          <div class="bal-row">
-            <span class="name">${esc(vName(v))}</span>
-            <span class="bal-bars">
-              <span class="l"><i style="width:${Math.round(((scores[v] || 0) / maxScore) * 100)}%"></i></span>
-              <span class="r"><i style="width:${Math.round((stats[v].sum / maxRisk) * 100)}%"></i></span>
-            </span>
-          </div>`).join('')}
-      </div>
-      <p class="axis-note">Cuando la barra roja supera a la azul, el valor le está costando más al jugador de lo que aporta a la experiencia.</p>`;
-  }
-
-  /* ---------- FASE 4 ---------- */
-  function phase4View() {
-    const focus = focusValue();
-    const fts = tensions().filter((t) => t.valueId === focus).sort((a, b) => priority(b) - priority(a));
-    const focusActors = [...new Set(fts.map((t) => t.actorId))].map(actorById);
-    const items = project.phase4.items;
-    const allDone = fts.length && fts.every((t) => responseDone(t.id));
-    return `
-      ${phaseHead(4, 'Diseña respuestas éticas', 'El objetivo no es suprimir mecánicas, sino encontrar soluciones que conserven el valor positivo de la experiencia y reduzcan sus posibles efectos negativos.', '¿Qué tengo que minimizar? ¿La visualización, la acción, la secuencia, el incentivo?')}
-
-      <section class="panel glow">
-        <div class="panel-head">
-          <div><span class="kicker">Valor foco</span>
-            <h2>${esc(vName(focus))} → ${esc(D.values[focus]?.risk || '')}</h2>
-            <p>${fts.length} tensión${fts.length === 1 ? '' : 'es'} sobre ${focusActors.map((a) => esc(a.name)).join(', ')}.</p>
-          </div>
-          <button class="btn btn-ghost btn-sm" data-act="goto" data-n="3">Cambiar foco</button>
-        </div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <div><span class="kicker">Items clave del juego</span><h2>¿Qué elementos activan esta tensión?</h2>
-          <p>Anota los items clave (inversiones, llamadas colaborativas, apuestas, horas de recompensa…) y analiza cómo cada uno afecta al usuario bajo el valor que están trabajando.</p></div>
-        </div>
-        <div class="items-stage">
-          ${items.slice(0, 3).map(itemCard).join('')}
-          <div class="actor-core"><div><small>Actor</small><br><strong>${focusActors.length ? esc(focusActors[0].name) : '—'}</strong>${focusActors.length > 1 ? `<br><small>+ ${focusActors.length - 1} usuario${focusActors.length > 2 ? 's' : ''} más</small>` : ''}</div></div>
-          ${items.slice(3).map(itemCard).join('')}
-        </div>
-        <div class="label" style="margin:18px 0 10px">Agregar item</div>
-        <div class="chips">
-          ${D.itemSuggestions.map((s, k) => {
-            const on = items.some((it) => it.name === s);
-            return `<button class="chip ${on ? 'on' : ''}" data-act="item-sugg" data-k="${k}" ${on ? 'disabled' : ''}>${on ? I.check : I.plus}${esc(s)}</button>`;
-          }).join('')}
-        </div>
-        <form class="add-row" data-form="custom-item" style="margin-top:10px;max-width:420px">
-          <input class="input" name="name" placeholder="Otro item clave…" aria-label="Agregar item clave" autocomplete="off">
-          <button class="icon-btn" type="submit" aria-label="Agregar">${I.plus}</button>
-        </form>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <div><span class="kicker">Cartas de mitigación + Checkpoint ético</span><h2>Plan de acción por tensión</h2>
-          <p>Para cada tensión, elijan estrategias, propongan una solución concreta y pásenla por el checkpoint.</p></div>
-        </div>
-        <div style="display:grid;gap:14px">
-          ${fts.map((t) => responseCard(t)).join('')}
-        </div>
-      </section>
-
-      ${actionMatrix(tensions().filter((t) => peekResponse(t.id)))}
-
-      ${phaseNav({ act: 'goto', n: 3, label: 'Fase 03' }, { act: 'result', label: 'Ver resultado' },
-        allDone ? '' : 'Propón una solución para cada tensión del valor foco.', true)}
-    `;
-  }
-
-  function itemCard(it, i) {
-    return `
-      <div class="item-card">
-        <div class="head"><small>Item</small><button class="icon-btn" data-act="item-del" data-id="${it.id}" aria-label="Eliminar item">${I.x}</button></div>
-        <input class="input" data-bind="item-name" data-id="${it.id}" value="${esc(it.name)}" aria-label="Nombre del item">
-        <textarea class="textarea" data-bind="item-effect" data-id="${it.id}" placeholder="¿Cómo perjudica o afecta al usuario?">${esc(it.effect || '')}</textarea>
-      </div>`;
-  }
-
-  function responseCard(t) {
-    const a = actorById(t.actorId);
-    const r = peekResponse(t.id) || { itemId: '', strategies: [], solution: '', benefit: '', checks: {} };
-    const lv = prioLevel(priority(t));
-    const ok = checkpointOk(t.id);
-    return `
-      <article class="response">
-        <div class="response-head">
-          <div class="path" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600">
-            <span class="badge v${a.vuln}" style="width:26px;height:26px;font-size:10px">${actorCode(a.id)}</span>
-            ${esc(a.name)} <span style="color:var(--blue-2)">→</span> ${esc(t.consequence)}
-          </div>
-          <span class="prio l${lv.n}">${lv.label}</span>
-        </div>
-        <div class="response-body">
-          <div class="field">
-            <label>Item que lo provoca</label>
-            <select class="select" data-bind="resp-item" data-id="${t.id}">
-              <option value="">— Sin item asociado —</option>
-              ${project.phase4.items.map((it) => `<option value="${it.id}" ${r.itemId === it.id ? 'selected' : ''}>${esc(it.name)}</option>`).join('')}
-            </select>
-          </div>
-          <div>
-            <div class="label" style="margin-bottom:8px">Estrategias</div>
-            <div class="mitig">
-              ${D.mitigations.map((m) => {
-                const on = r.strategies.includes(m.id);
-                return `<button class="mcard ${on ? 'on' : ''}" data-act="strat" data-id="${t.id}" data-m="${m.id}" aria-pressed="${on}"><b>${esc(m.name)}</b><span>${esc(m.desc)}</span></button>`;
-              }).join('')}
-            </div>
-          </div>
-          <div class="resp-grid">
-            <div class="field"><label for="sol-${t.id}">Solución propuesta</label>
-              <textarea id="sol-${t.id}" class="textarea" data-bind="resp-sol" data-id="${t.id}" placeholder="Ej: Ocultar el ranking global por defecto y mostrar progreso personal">${esc(r.solution)}</textarea></div>
-            <div class="field"><label for="ben-${t.id}">Beneficio esperado</label>
-              <textarea id="ben-${t.id}" class="textarea" data-bind="resp-ben" data-id="${t.id}" placeholder="Ej: Menos comparación social sin perder el desafío">${esc(r.benefit)}</textarea></div>
-          </div>
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px">
-              <span class="label">Checkpoint ético</span>
-              <span class="cp-status ${ok ? 'ok' : ''}" data-live="cp-${t.id}">${ok ? 'Checkpoint superado' : 'Pendiente'}</span>
-            </div>
-            <div class="checkpoint">
-              ${D.checkpoint.map((c) => {
-                const on = !!r.checks[c.id];
-                return `<button class="check ${on ? 'on' : ''}" data-act="check" data-id="${t.id}" data-c="${c.id}" aria-pressed="${on}"><span class="box">${I.check}</span>${esc(c.q)}</button>`;
-              }).join('')}
-            </div>
-          </div>
-        </div>
-      </article>`;
-  }
-
-  function actionMatrix(ts) {
-    const rows = ts.filter((t) => responseDone(t.id) || (peekResponse(t.id)?.strategies || []).length);
-    if (!rows.length) return '';
-    return `
-      <section class="panel">
-        <div class="panel-head"><div><span class="kicker">Matriz de acción ética</span><h2>Tensión → solución → beneficio</h2></div></div>
-        ${actionTable(rows)}
-      </section>`;
-  }
-
-  function actionTable(rows) {
-    return `<div class="table-wrap"><table class="matrix-table">
-      <thead><tr><th>Tensión detectada</th><th>Estrategias</th><th>Solución propuesta</th><th>Beneficio esperado</th><th>Checkpoint</th></tr></thead>
-      <tbody>${rows.map((t) => {
-        const r = peekResponse(t.id) || {};
-        const a = actorById(t.actorId);
-        const item = project.phase4.items.find((it) => it.id === r.itemId);
-        return `<tr>
-          <td><b>${esc(vName(t.valueId))}</b> → ${esc(a.name)} → ${esc(t.consequence)}${item ? `<br><span class="faint">Item: ${esc(item.name)}</span>` : ''}</td>
-          <td>${(r.strategies || []).map((m) => esc(D.mitigations.find((x) => x.id === m)?.name)).join(', ') || '<span class="faint">—</span>'}</td>
-          <td>${esc(r.solution) || '<span class="faint">—</span>'}</td>
-          <td>${esc(r.benefit) || '<span class="faint">—</span>'}</td>
-          <td>${checkpointOk(t.id) ? '<span style="color:var(--ok)">✓ Superado</span>' : `<span class="faint">${D.checkpoint.filter((c) => r.checks?.[c.id]).length}/3</span>`}</td>
-        </tr>`;
-      }).join('')}</tbody></table></div>`;
+      ${stageNav(4)}`;
   }
 
   /* ---------- RESULTADO ---------- */
   function resultView() {
-    const scores = valueScores();
-    const active = activeValues();
-    const max = scores[0]?.score || 1;
-    const ts = tensions().slice().sort((a, b) => priority(b) - priority(a));
-    const withResp = ts.filter((t) => peekResponse(t.id));
-    const solved = ts.filter((t) => responseDone(t.id)).length;
-    const notes = D.cards.map((c, i) => ({ c, i, n: (answer(c.id)?.note || '').trim() })).filter((x) => x.n);
-    const focus = focusValue();
+    const act = activeConsequences();
+    const P = prioritized();
+    const V = vulnerabilities();
+    const doneStrategies = V.filter((v) => strategyDone(v.id)).length;
+    const pills = (ids) => ids.map((id) => `<span class="pill">${esc(D.pillars.find((p) => p.id === id)?.label || id)}</span>`).join('') || '<span class="faint">—</span>';
     return `
       <section class="result-hero">
         <span class="kicker">Resultado del checkpoint</span>
         <h1 class="display">${esc(project.name || 'Proyecto sin nombre')}</h1>
         <div class="meta">
-          <span>Usuario objetivo: <b>${esc(project.targetUser || '—')}</b></span>
-          <span>Valor foco: <b>${esc(focus ? vName(focus) : '—')}</b></span>
+          <span>Progreso: <b>${progress()}%</b></span>
           <span>Actualizado: <b>${fmtDate(project.updatedAt)}</b></span>
+          ${project.s4.reference ? `<span>Candidatura: <b>${esc(project.s4.reference)}</b></span>` : ''}
         </div>
         <div class="result-actions">
           <button class="btn btn-primary" data-act="share">${I.share} Copiar enlace</button>
@@ -1076,53 +675,41 @@
       </section>
 
       <div class="stats">
-        <div class="stat"><b>${active.length}</b><span>Valores priorizados</span></div>
-        <div class="stat"><b>${actors().length}</b><span>Usuarios no previstos</span></div>
-        <div class="stat"><b>${ts.length}</b><span>Tensiones éticas</span></div>
-        <div class="stat"><b>${solved}</b><span>Respuestas diseñadas</span></div>
+        <div class="stat phase-1"><b>${s1().values.length + s1().monetization.length}</b><span>Pilares y monetización</span></div>
+        <div class="stat phase-2"><b>${act.filter((c) => s1().intent[c.id]).length}</b><span>Consecuencias clasificadas</span></div>
+        <div class="stat phase-3"><b>${V.length}</b><span>Vulnerabilidades</span></div>
+        <div class="stat phase-4"><b>${doneStrategies}</b><span>Estrategias completas</span></div>
       </div>
 
-      <section class="panel">
-        <div class="panel-head"><div><span class="kicker">01 · Valores del juego</span><h2>Tus valores más priorizados</h2></div></div>
-        ${scores.length ? `<div class="ranking">${scores.map((s, i) => `
-          <div class="rank-row ${active.includes(s.id) ? '' : 'off'}">
-            <span class="pos">${pad(i + 1)}</span><span class="name">${esc(vName(s.id))}</span>
-            <span class="meter"><i style="width:${Math.round((s.score / max) * 100)}%"></i></span><span class="score">${s.score}</span>
-          </div>`).join('')}</div>` : '<div class="empty">Aún no se responden cartas en la fase 01.</div>'}
-      </section>
+      <div class="phase-1">${block('01', 'Intencionalidad', 'Valores, monetización y consecuencias', `
+        <div class="label">Pilares del diseño</div><div class="pills">${pills(s1().values)}</div>
+        <div class="label" style="margin-top:16px">Monetización</div><div class="pills">${pills(s1().monetization)}</div>
+        <div class="label" style="margin-top:16px">Mecánicas presentes</div><div class="pills">${s1().mechanics.map((m) => `<span class="pill">${esc(m)}</span>`).join('') || '<span class="faint">—</span>'}</div>
+        <div style="margin-top:20px">${intentBoard(act)}</div>`)}</div>
 
-      <section class="panel">
-        <div class="panel-head"><div><span class="kicker">02 · Usuarios no previstos</span><h2>Personajes desbloqueados</h2></div></div>
-        ${actors().length ? `<div class="table-wrap"><table class="matrix-table">
-          <thead><tr><th></th><th>Usuario</th><th>Dimensión</th><th>Vulnerabilidad</th><th>Descripción</th></tr></thead>
-          <tbody>${actors().map((a) => `<tr><td><span class="badge v${a.vuln}" style="width:28px;height:28px;font-size:10px">${actorCode(a.id)}</span></td>
-            <td><b>${esc(a.name)}</b></td><td class="dim-cell">${esc(dimName(a.dim))}</td><td>${D.vulnLabels[a.vuln]}</td><td class="dim-cell">${esc(a.desc || '—')}</td></tr>`).join('')}</tbody>
-        </table></div>` : '<div class="empty">Sin usuarios identificados todavía.</div>'}
-      </section>
+      <div class="phase-2">${block('02', 'Situaciones', 'Actores y vulnerabilidades', `
+        <div class="two">
+          <div><div class="label">Jugador ideal</div><p>${esc(s2().idealPlayer) || '<span class="faint">—</span>'}</p></div>
+          <div><div class="label">Qué lo motiva</div><p>${esc(s2().motivation) || '<span class="faint">—</span>'}</p></div>
+        </div>
+        ${activeActors().length ? `<div class="table-wrap"><table class="matrix-table">
+          <thead><tr><th>Actor</th><th>Mecánica</th><th>Vulnerabilidad</th></tr></thead>
+          <tbody>${activeActors().map((a) => `<tr><td><b>${esc(a.actor)}</b></td><td class="dim-cell">${esc(a.mechanic)}</td><td>${esc(analysis(a.id).vulnerability) || '<span class="faint">—</span>'}</td></tr>`).join('')}</tbody>
+        </table></div>` : '<div class="empty">Sin actores todavía.</div>'}`)}</div>
 
-      <section class="panel">
-        <div class="panel-head"><div><span class="kicker">03 · Tensiones éticas</span><h2>Ordenadas por prioridad</h2></div></div>
-        ${ts.length ? `<div class="table-wrap"><table class="matrix-table">
-          <thead><tr><th>Valor</th><th>Usuario</th><th>Consecuencia</th><th>Frec. × Int. × Vuln.</th><th>Prioridad</th></tr></thead>
-          <tbody>${ts.map((t) => { const a = actorById(t.actorId); const p = priority(t); const lv = prioLevel(p); return `<tr>
-            <td><b>${esc(vName(t.valueId))}</b></td><td>${esc(a.name)}</td><td>${esc(t.consequence)}</td>
-            <td class="dim-cell">${t.freq} × ${t.intensity} × ${a.vuln} = ${p}</td><td><span class="prio l${lv.n}">${lv.label}</span></td></tr>`; }).join('')}</tbody>
-        </table></div>` : '<div class="empty">Sin tensiones registradas.</div>'}
-      </section>
+      <div class="phase-3">${block('03', 'Prioridad', 'Probabilidad y gravedad', P.length ? `<div class="prio-list">${P.map((v, i) => `
+        <div class="prio-row"><span class="phase-color">${pad(i + 1)}</span>
+          <span><strong>${esc(v.phrase)}</strong><small>${esc(v.mechanic)} · ${esc(v.actor)}${risk(v.id) ? ` · P${risk(v.id).probability} G${risk(v.id).severity}` : ''}</small></span>
+          <b class="phase-color">${risk(v.id) ? `${risk(v.id).probability + risk(v.id).severity}/6` : '—'}</b></div>`).join('')}</div>` : '<div class="empty">Sin vulnerabilidades priorizadas.</div>')}</div>
 
-      <section class="panel">
-        <div class="panel-head"><div><span class="kicker">04 · Respuestas éticas</span><h2>Matriz de acción</h2></div></div>
-        ${withResp.length ? actionTable(withResp) : '<div class="empty">Aún no hay respuestas diseñadas.</div>'}
-      </section>
+      <div class="phase-4">${block('04', 'Estrategia', 'Cambios y responsables', P.length ? `<div class="table-wrap"><table class="matrix-table">
+        <thead><tr><th>Vulnerabilidad</th><th>Cómo reducir el riesgo</th><th>Consideraciones</th><th>Efectos comerciales</th><th>Responsable</th></tr></thead>
+        <tbody>${P.map((v) => { const st = strategy(v.id); return `<tr>
+          <td><b>${esc(v.phrase)}</b></td><td>${esc(st.proposal) || '<span class="faint">—</span>'}</td><td>${esc(st.considerations) || '<span class="faint">—</span>'}</td>
+          <td>${esc(st.commercialEffects) || '<span class="faint">—</span>'}</td><td>${esc(st.owner) || '<span class="faint">—</span>'}</td></tr>`; }).join('')}</tbody>
+      </table></div>` : '<div class="empty">Sin estrategias todavía.</div>')}</div>
 
-      ${notes.length ? `
-      <section class="panel">
-        <div class="panel-head"><div><span class="kicker">Bitácora</span><h2>Notas de la conversación</h2></div></div>
-        <div class="notes-list">${notes.map((x) => `<div><small>Carta ${pad(x.i + 1)} · ${esc(x.c.title)}</small>${esc(x.n)}</div>`).join('')}</div>
-      </section>` : ''}
-
-      <nav class="phase-nav"><button class="btn btn-text" data-act="goto" data-n="${maxPhase()}">${I.back} Volver al recorrido</button><span></span></nav>
-    `;
+      <nav class="phase-nav"><button class="btn btn-text" data-act="goto" data-n="${maxPhase()}">${I.back} Volver al recorrido</button><span></span></nav>`;
   }
 
   /* =========================================================
@@ -1131,8 +718,7 @@
   function openModal(html, opts = {}) {
     ui.modal = opts;
     modalRoot.innerHTML = `<div class="modal-backdrop" data-backdrop><div class="modal ${opts.wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title">${html}</div></div>`;
-    const first = modalRoot.querySelector('[autofocus], .modal button, .modal input');
-    first?.focus();
+    modalRoot.querySelector('[autofocus], .modal button, .modal input')?.focus();
   }
   function closeModal() {
     ui.modal = null;
@@ -1148,8 +734,10 @@
   }
 
   function projectSummary(p) {
-    const n = D.cards.filter((c) => (p.phase1?.answers?.[c.id]?.options || []).length).length;
-    return `${n}/8 cartas · ${(p.phase2?.actors || []).length} usuarios · ${(p.phase3?.tensions || []).length} tensiones`;
+    if (!p || p.schema !== 2) return 'Versión anterior del kit';
+    const nP = (p.s1?.values?.length || 0) + (p.s1?.monetization?.length || 0);
+    const nA = (p.s2?.drawn || []).filter((k) => !(p.s2?.discarded || []).includes(k)).length;
+    return `${nP} pilares · ${nA} actores · ${Object.keys(p.s3?.risks || {}).length} riesgos ubicados`;
   }
 
   function openProjectsModal() {
@@ -1161,7 +749,7 @@
         <div class="proj ${project && p.id === project.id ? 'current' : ''}">
           <div><strong>${esc(p.name || 'Sin nombre')}</strong><small>${projectSummary(p)} · ${fmtDate(p.updatedAt)}</small></div>
           <div class="acts">
-            <button class="btn btn-ghost btn-sm" data-act="proj-open" data-id="${p.id}">${project && p.id === project.id ? 'Abierto' : 'Abrir'}</button>
+            ${p.schema === 2 ? `<button class="btn btn-ghost btn-sm" data-act="proj-open" data-id="${p.id}">${project && p.id === project.id ? 'Abierto' : 'Abrir'}</button>` : ''}
             <button class="icon-btn" data-act="proj-del" data-id="${p.id}" aria-label="Eliminar ${esc(p.name || 'proyecto')}">${I.x}</button>
           </div>
         </div>`).join('')}</div>` : '<div class="empty">Todavía no hay proyectos en este navegador.</div>'}
@@ -1172,7 +760,7 @@
   }
 
   function openResumeModal() {
-    const list = S.list();
+    const list = S.list().filter((p) => p.schema === 2);
     openModal(`
       ${modalHead('Retomar', 'Continúa donde lo dejaste')}
       ${list.length ? `<div class="label" style="margin-bottom:10px">En este navegador</div>
@@ -1181,7 +769,7 @@
         <div class="acts"><button class="btn btn-ghost btn-sm" data-act="proj-open" data-id="${p.id}">Abrir</button></div></div>`).join('')}</div>
       <div class="divider"></div>` : ''}
       <form data-form="paste-link" class="field">
-        <label for="paste-link">Pega un enlace de Ethos</label>
+        <label for="paste-link" class="label">Pega un enlace de Ethos</label>
         <div class="add-row"><input id="paste-link" class="input" name="link" placeholder="https://…/#/a/…" autocomplete="off"><button class="btn btn-primary btn-sm" type="submit">Abrir</button></div>
       </form>
       <div class="divider"></div>
@@ -1197,16 +785,15 @@
       ${modalHead('Guardar y compartir', 'Lleva este proyecto a otro dispositivo')}
       <p>Este enlace contiene una copia completa del proyecto. Ábrelo en otro computador o celular para continuar desde ahí. Si sigues editando, genera un enlace nuevo.</p>
       <textarea class="textarea linkbox" id="share-link" readonly aria-label="Enlace del proyecto">Generando enlace…</textarea>
-      <p class="faint" style="font-size:13px;margin-top:10px">Cualquier persona con el enlace podrá ver el contenido. No incluye datos de cuenta: no hay cuentas.</p>
+      <p class="faint" style="font-size:13px;margin-top:10px">Cualquier persona con el enlace podrá ver el contenido.</p>
       <div class="actions">
         <button class="btn btn-ghost" data-act="export">${I.download} Descargar archivo</button>
         <button class="btn btn-primary" data-act="copy-link">${I.share} Copiar enlace</button>
       </div>`);
     try {
-      const url = await S.shareUrl(project);
+      ui.shareUrl = await S.shareUrl(project);
       const box = document.getElementById('share-link');
-      if (box) box.value = url;
-      ui.shareUrl = url;
+      if (box) box.value = ui.shareUrl;
     } catch (e) {
       const box = document.getElementById('share-link');
       if (box) box.value = 'No se pudo generar el enlace. Usa “Descargar archivo”.';
@@ -1217,6 +804,7 @@
     let incoming;
     try {
       incoming = normalize(await S.decode(code));
+      if (!incoming) throw new Error('Este enlace es de una versión anterior del kit y ya no se puede abrir.');
     } catch (e) {
       history.replaceState(null, '', '#/');
       ui.route = 'landing';
@@ -1248,17 +836,14 @@
   function acceptImport(asCopy) {
     const p = ui.pendingImport;
     if (!p) return;
-    if (asCopy) {
-      p.id = uid();
-      p.name = (p.name || 'Proyecto') + ' (copia)';
-    }
+    if (asCopy) { p.id = uid(); p.name = (p.name || 'Proyecto') + ' (copia)'; }
     project = p;
     ui.pendingImport = null;
     S.put(project);
     S.setCurrentId(project.id);
     closeModal();
     toast('Proyecto abierto ✓');
-    go('#/fase/' + maxPhase());
+    go('#/etapa/' + maxPhase());
   }
 
   function pickFile() {
@@ -1269,56 +854,50 @@
       const f = inp.files[0];
       if (!f) return;
       try {
-        offerImport(normalize(await S.readFile(f)), 'archivo');
-      } catch (e) {
-        toast(e.message || 'Archivo no válido.');
-      }
+        const p = normalize(await S.readFile(f));
+        if (!p) throw new Error('Este archivo es de una versión anterior del kit.');
+        offerImport(p, 'archivo');
+      } catch (e) { toast(e.message || 'Archivo no válido.'); }
     };
     inp.click();
   }
 
   async function copyText(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch (e) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {
       const box = document.getElementById('share-link');
       if (box) { box.focus(); box.select(); }
       try { return document.execCommand('copy'); } catch (_) { return false; }
     }
   }
 
+  async function sealMail() {
+    if (saveTimer) persist();
+    let link = '';
+    try { link = await S.shareUrl(project); } catch (e) { /* sin enlace */ }
+    const s4 = project.s4;
+    const subject = `Candidatura ${CFG.sealName || 'sello'} · ${project.name || 'Proyecto'} · ${s4.reference}`;
+    const body = [
+      `Proyecto: ${project.name}`,
+      `Referencia: ${s4.reference}`,
+      `Contacto: ${s4.contactEmail}`,
+      '',
+      'Pruebas adjuntas:',
+      ...s4.evidence.map((f) => '- ' + f.name),
+      '',
+      'Recorrido completo del checkpoint:',
+      link || '(adjuntamos el expediente .json)',
+      '',
+      '— Recuerda adjuntar los archivos de prueba a este correo.'
+    ].join('\n');
+    location.href = `mailto:${encodeURIComponent(CFG.sealEmail || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  }
+
   /* =========================================================
      ACCIONES
      ========================================================= */
-  function addActor({ name, dim, vuln = 2, src = null, desc = '' }) {
-    actors().push({ id: uid(), name: name.trim(), dim, vuln, src, desc });
-  }
-
-  function removeActor(id) {
-    const p = project;
-    p.phase2.actors = p.phase2.actors.filter((a) => a.id !== id);
-    const gone = p.phase3.tensions.filter((t) => t.actorId === id).map((t) => t.id);
-    p.phase3.tensions = p.phase3.tensions.filter((t) => t.actorId !== id);
-    gone.forEach((tid) => delete p.phase4.responses[tid]);
-    if (ui.selectedActor === id) ui.selectedActor = null;
-  }
-
-  function assign(valueId, actorId) {
-    const a = actorById(actorId);
-    if (!a || !D.values[valueId]) return;
-    if (project.phase3.tensions.some((t) => t.valueId === valueId && t.actorId === actorId)) {
-      toast(`${a.name} ya está en ${vName(valueId)}.`);
-      return;
-    }
-    project.phase3.tensions.push({ id: uid(), valueId, actorId, consequence: D.values[valueId].risk, freq: 2, intensity: 2 });
-    toast(`${actorCode(actorId)} → ${vName(valueId)}`);
-    commit();
-  }
-
   function startOrContinue() {
-    if (!project) { project = blankProject(); persist(); }
-    go('#/fase/' + maxPhase());
+    ensureProject();
+    go('#/etapa/' + maxPhase());
   }
 
   const actions = {
@@ -1330,8 +909,9 @@
     result: () => go('#/resultado'),
     goto: (el) => {
       const n = +el.dataset.n;
-      if (!canEnter(n)) { toast(lockMsg(n)); return; }
-      go('#/fase/' + n);
+      if (n < 1) { go('#/'); return; }
+      if (!canEnter(n)) { toast('Completa la etapa ' + pad(maxPhase()) + ' para desbloquear la siguiente.'); return; }
+      go('#/etapa/' + n);
     },
     'modal-close': closeModal,
     'modal-ok': () => { const fn = ui.modal?.onOk; closeModal(); fn && fn(); },
@@ -1340,16 +920,16 @@
       project = blankProject();
       persist();
       closeModal();
-      go('#/fase/1');
+      go('#/etapa/1');
     },
     'proj-open': (el) => {
       if (saveTimer) persist();
-      const p = S.get(el.dataset.id);
+      const p = normalize(S.get(el.dataset.id));
       if (!p) return;
-      project = normalize(p);
+      project = p;
       S.setCurrentId(project.id);
       closeModal();
-      go('#/fase/' + maxPhase());
+      go('#/etapa/' + maxPhase());
     },
     'proj-del': (el) => {
       const p = S.get(el.dataset.id);
@@ -1375,108 +955,54 @@
     export: () => { if (saveTimer) persist(); S.exportFile(project); toast('Archivo descargado'); },
     print: () => window.print(),
 
-    /* Fase 1 */
-    'card-open': (el) => {
-      const id = el.dataset.id;
-      if (!project.phase1.revealed.includes(id)) { project.phase1.revealed.push(id); ui.flip = id; persist(); }
-      ui.openCard = id;
-      render();
-      document.getElementById('open-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    },
-    'card-random': () => {
-      const hidden = D.cards.filter((c) => !project.phase1.revealed.includes(c.id));
-      const pick = hidden.length ? hidden : D.cards.filter((c) => !(answer(c.id)?.options || []).length);
-      if (!pick.length) { toast('Ya respondieron todas las cartas ✓'); return; }
-      const c = pick[Math.floor(Math.random() * pick.length)];
-      actions['card-open']({ dataset: { id: c.id } });
-    },
-    'card-close': () => { ui.openCard = null; render(); },
-    'card-next': () => {
-      const next = nextUnansweredCard(ui.openCard);
-      if (next) actions['card-open']({ dataset: { id: next.id } });
-      else { ui.openCard = null; render(); toast('¡Todas las cartas respondidas!'); }
-    },
-    opt: (el) => {
-      const id = el.dataset.id;
-      const k = +el.dataset.k;
-      const a = project.phase1.answers[id] = project.phase1.answers[id] || { options: [], note: '' };
-      a.options = a.options.includes(k) ? a.options.filter((x) => x !== k) : [...a.options, k].sort();
+    /* Etapa 01 */
+    pillar: (el) => {
+      const key = el.dataset.type === 'value' ? 'values' : 'monetization';
+      s1()[key] = toggle(s1()[key], el.dataset.id);
       commit();
     },
-    'value-toggle': (el) => {
-      const id = el.dataset.id;
-      const cur = activeValues();
-      project.phase1.selectedValues = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    mechanic: (el) => { s1().mechanics = toggle(s1().mechanics, el.dataset.id); commit(); },
+    reveal: (el) => {
+      if (!s1().revealed.includes(el.dataset.id)) s1().revealed.push(el.dataset.id);
+      ui.flip = el.dataset.id;
+      commit();
+    },
+    intent: (el) => { s1().intent[el.dataset.id] = el.dataset.level; commit(); },
+
+    /* Etapa 02 */
+    draw: (el) => {
+      if (!s2().drawn.includes(el.dataset.id)) s2().drawn.push(el.dataset.id);
+      ui.flip = el.dataset.id;
+      commit();
+    },
+    'draw-random': () => {
+      const pool = situationCards().filter((c) => !s2().drawn.includes(c.key));
+      if (!pool.length) { toast('Ya tomaron todas las cartas'); return; }
+      actions.draw({ dataset: { id: pool[Math.floor(Math.random() * pool.length)].key } });
+    },
+    discard: (el) => { s2().discarded = toggle(s2().discarded, el.dataset.id); commit(); },
+
+    /* Etapa 03 */
+    'select-vuln': (el) => { ui.selectedVuln = el.dataset.id; rerender(); },
+    place: (el) => {
+      const id = ui.selectedVuln;
+      if (!id) { toast('Primero selecciona una vulnerabilidad.'); return; }
+      project.s3.risks[id] = { probability: +el.dataset.p, severity: +el.dataset.s };
+      const next = vulnerabilities().find((v) => !risk(v.id) && v.id !== id);
+      if (next) ui.selectedVuln = next.id;
       commit();
     },
 
-    /* Fase 2 */
-    whatif: (el) => {
-      const k = +el.dataset.k;
-      const src = 'w' + k;
-      const existing = actors().find((a) => a.src === src);
-      if (existing) removeActor(existing.id);
-      else { const w = D.whatIf[k]; addActor({ name: w.name, dim: w.dim, vuln: w.vuln, src }); }
+    /* Etapa 04 */
+    'seal-prepare': () => {
+      const s4 = project.s4;
+      if (!/.+@.+\..+/.test(s4.contactEmail) || !s4.evidence.length) return;
+      s4.reference = 'ETH-' + Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
       commit();
+      toast('Candidatura preparada ✓');
     },
-    sugg: (el) => {
-      const dim = el.dataset.dim;
-      const k = +el.dataset.k;
-      const src = dim + ':' + k;
-      const existing = actors().find((a) => a.src === src);
-      if (existing) removeActor(existing.id);
-      else addActor({ name: D.dimensions.find((d) => d.id === dim).suggestions[k], dim, src });
-      commit();
-    },
-    'actor-del': (el) => {
-      const a = actorById(el.dataset.id);
-      const n = project.phase3.tensions.filter((t) => t.actorId === a.id).length;
-      if (n) {
-        confirmModal({ title: '¿Eliminar a ' + a.name + '?', body: `También se eliminarán sus ${n} tensión(es) y respuestas asociadas.`, ok: 'Eliminar', danger: true, onOk: () => { removeActor(a.id); commit(); } });
-      } else { removeActor(a.id); commit(); }
-    },
-    'actor-vuln': (el) => { const a = actorById(el.dataset.id); a.vuln = +el.dataset.v; commit(); },
-
-    /* Fase 3 */
-    'actor-select': (el) => { ui.selectedActor = ui.selectedActor === el.dataset.id ? null : el.dataset.id; render(); },
-    bubble: (el) => {
-      if (!ui.selectedActor) { toast('Primero selecciona (o arrastra) un actor.'); return; }
-      assign(el.dataset.id, ui.selectedActor);
-    },
-    'tension-del': (el) => {
-      const id = el.dataset.id;
-      project.phase3.tensions = project.phase3.tensions.filter((t) => t.id !== id);
-      delete project.phase4.responses[id];
-      commit();
-    },
-    't-freq': (el) => { const t = project.phase3.tensions.find((x) => x.id === el.dataset.id); t.freq = +el.dataset.v; commit(); },
-    't-int': (el) => { const t = project.phase3.tensions.find((x) => x.id === el.dataset.id); t.intensity = +el.dataset.v; commit(); },
-    focus: (el) => { project.phase3.focusValue = el.dataset.id; commit(); },
-
-    /* Fase 4 */
-    'item-sugg': (el) => { project.phase4.items.push({ id: uid(), name: D.itemSuggestions[+el.dataset.k], effect: '' }); commit(); },
-    'item-del': (el) => {
-      const id = el.dataset.id;
-      project.phase4.items = project.phase4.items.filter((it) => it.id !== id);
-      Object.values(project.phase4.responses).forEach((r) => { if (r.itemId === id) r.itemId = ''; });
-      commit();
-    },
-    strat: (el) => {
-      const r = response(el.dataset.id);
-      const m = el.dataset.m;
-      r.strategies = r.strategies.includes(m) ? r.strategies.filter((x) => x !== m) : [...r.strategies, m];
-      commit();
-    },
-    check: (el) => { const r = response(el.dataset.id); r.checks[el.dataset.c] = !r.checks[el.dataset.c]; commit(); }
+    'seal-mail': sealMail
   };
-
-  function lockMsg(n) {
-    if (!req[2]()) return 'Responde al menos 4 cartas en la fase 01.';
-    if (n >= 3 && actors().length < 2) return 'Identifica al menos 2 usuarios no previstos en la fase 02.';
-    if (n >= 3 && !activeValues().length) return 'Selecciona al menos un valor en la fase 01.';
-    if (n >= 4 && !tensions().length) return 'Crea al menos una tensión en la fase 03.';
-    return 'Completa la fase anterior.';
-  }
 
   /* ---------- Eventos delegados ---------- */
   document.addEventListener('click', (e) => {
@@ -1489,20 +1015,14 @@
     fn(el, e);
   });
 
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && ui.modal) closeModal();
-  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.modal) closeModal(); });
 
   document.addEventListener('submit', (e) => {
     const form = e.target.closest('[data-form]');
     if (!form) return;
     e.preventDefault();
-    const kind = form.dataset.form;
-    const val = (form.elements.name?.value || form.elements.link?.value || '').trim();
-    if (!val) return;
-    if (kind === 'custom-actor') { addActor({ name: val, dim: form.dataset.dim }); commit(); focusAfter(`[data-form="custom-actor"][data-dim="${form.dataset.dim}"] input`); }
-    if (kind === 'custom-item') { project.phase4.items.push({ id: uid(), name: val, effect: '' }); commit(); focusAfter('[data-form="custom-item"] input'); }
-    if (kind === 'paste-link') {
+    if (form.dataset.form === 'paste-link') {
+      const val = (form.elements.link?.value || '').trim();
       const m = val.match(/#\/(?:a|abrir)\/([A-Za-z0-9_-]+)/);
       if (!m) { toast('Ese enlace no parece de Ethos.'); return; }
       closeModal();
@@ -1510,84 +1030,45 @@
     }
   });
 
-  function focusAfter(sel) {
-    requestAnimationFrame(() => document.querySelector(sel)?.focus());
-  }
-
   const binds = {
     name: (v) => { project.name = v; document.querySelectorAll('[data-live="name"]').forEach((n) => (n.textContent = v || 'Sin nombre')); },
-    target: (v) => { project.targetUser = v; },
-    note: (v, id) => { const a = project.phase1.answers[id] = project.phase1.answers[id] || { options: [], note: '' }; a.note = v; },
-    'actor-name': (v, id) => { const a = actorById(id); if (a) a.name = v; },
-    'actor-desc': (v, id) => { const a = actorById(id); if (a) a.desc = v; },
-    'actor-dim': (v, id) => { const a = actorById(id); if (a) a.dim = v; return true; },
-    cons: (v, id) => {
-      const t = project.phase3.tensions.find((x) => x.id === id);
-      if (t) t.consequence = v;
-      const live = document.querySelector(`[data-live="cons-${id}"]`);
-      if (live) live.textContent = v || '…';
-    },
-    'item-name': (v, id) => { const it = project.phase4.items.find((x) => x.id === id); if (it) it.name = v; },
-    'item-effect': (v, id) => { const it = project.phase4.items.find((x) => x.id === id); if (it) it.effect = v; },
-    'resp-item': (v, id) => { response(id).itemId = v; return true; },
-    'resp-sol': (v, id) => { response(id).solution = v; },
-    'resp-ben': (v, id) => { response(id).benefit = v; }
+    idealPlayer: (v) => { s2().idealPlayer = v; },
+    motivation: (v) => { s2().motivation = v; },
+    an: (v, id, k) => { const a = s2().analyses[id] = s2().analyses[id] || {}; a[k] = v; },
+    st: (v, id, k) => { const s = project.s4.strategies[id] = project.s4.strategies[id] || {}; s[k] = v; },
+    contactEmail: (v) => { project.s4.contactEmail = v.trim(); }
   };
 
-  function handleBind(e) {
+  // Campos que, al cambiar, alteran otras partes de la vista (requisitos, desbloqueos, listas).
+  const structural = new Set(['name', 'idealPlayer', 'motivation', 'an', 'st', 'contactEmail']);
+
+  document.addEventListener('input', (e) => {
     const el = e.target.closest('[data-bind]');
     if (!el || !project) return;
     const fn = binds[el.dataset.bind];
     if (!fn) return;
-    const isSelect = el.tagName === 'SELECT';
-    if (isSelect && e.type === 'input') return;
-    const rerender = fn(el.value, el.dataset.id);
-    if (rerender && isSelect) commit();
-    else persistSoon();
-  }
-  document.addEventListener('input', handleBind);
-  document.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') handleBind(e); });
+    fn(el.value, el.dataset.id, el.dataset.k);
+    persistSoon();
+  });
 
-  /* Al salir de los campos de texto de fase 2/4, refrescar vistas que dependen de ellos (radar, nombres). */
+  // Al salir de un campo, refrescar la vista (requisitos y bloques dependientes) sin interrumpir la escritura.
   document.addEventListener('focusout', (e) => {
     const b = e.target.dataset?.bind;
-    if (!b || !['actor-name', 'target', 'item-name'].includes(b)) return;
+    if (!b || !structural.has(b) || ui.route === 'landing') return;
     setTimeout(() => {
-      // Solo re-renderizar si el foco no quedó en otro campo de texto (para no interrumpir la escritura)
       const ae = document.activeElement;
       if (ae && ae.matches && ae.matches('input, textarea, select')) return;
       if (saveTimer) persist();
-      const y = window.scrollY;
-      render();
-      window.scrollTo({ top: y, behavior: 'instant' });
-    }, 120);
+      rerender();
+    }, 150);
   });
 
-  /* ---------- Arrastrar y soltar (Fase 3) ---------- */
-  document.addEventListener('dragstart', (e) => {
-    const el = e.target.closest?.('[data-drag-actor]');
-    if (!el) return;
-    e.dataTransfer.setData('text/plain', el.dataset.dragActor);
-    e.dataTransfer.effectAllowed = 'copy';
-  });
-  document.addEventListener('dragover', (e) => {
-    const b = e.target.closest?.('[data-drop-value]');
-    if (!b) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-    b.classList.add('drop');
-  });
-  document.addEventListener('dragleave', (e) => {
-    const b = e.target.closest?.('[data-drop-value]');
-    if (b && !b.contains(e.relatedTarget)) b.classList.remove('drop');
-  });
-  document.addEventListener('drop', (e) => {
-    const b = e.target.closest?.('[data-drop-value]');
-    if (!b) return;
-    e.preventDefault();
-    b.classList.remove('drop');
-    const actorId = e.dataTransfer.getData('text/plain');
-    if (actorId) assign(b.dataset.dropValue, actorId);
+  document.addEventListener('change', (e) => {
+    if (!e.target.matches('[data-evidence]')) return;
+    const files = Array.from(e.target.files || []).slice(0, 5);
+    if (!files.length) return;
+    project.s4.evidence = files.map((f) => ({ name: f.name, size: f.size }));
+    commit();
   });
 
   /* ---------- Inicio ---------- */

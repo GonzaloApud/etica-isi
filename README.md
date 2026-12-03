@@ -1,35 +1,41 @@
 # Ethos · Kit ético para videojuegos
 
-Sitio estático (HTML + CSS + JS, sin dependencias ni build) que implementa las 4 fases del Kit Ético:
+Sitio estático (HTML + CSS + JS, sin dependencias ni build) que implementa el checkpoint ético en 4 etapas:
 
-1. **Valores del juego**: baraja de 8 cartas sorpresa, valores detectados en tiempo real y ranking.
-2. **Usuarios no previstos**: radar de fugas (9 dimensiones), cartas "¿Y si…?" y personajes desbloqueados.
-3. **Tensiones éticas**: burbujas de valores donde se arrastran los actores, mapa Valor → Usuario → Consecuencia, matriz de impacto y balanza ética.
-4. **Respuestas éticas**: items clave, cartas de mitigación, checkpoint ético y matriz de acción.
+1. **Intencionalidad**: pilares del diseño, métodos de monetización y mecánicas; se revelan las consecuencias una a una y se clasifican como intencionadas y centrales, intencionadas no centrales o no intencionadas.
+2. **Situaciones**: ficha del jugador ideal, cartas de situación (2 por nivel de intencionalidad), descarte de actores similares al ideal y análisis de cada actor con su vulnerabilidad en una frase.
+3. **Prioridad**: matriz de probabilidad × gravedad (3×3) y orden de prioridad resultante.
+4. **Estrategia**: ficha de estrategia por vulnerabilidad (propuesta, consideraciones, efectos comerciales, responsable) y candidatura al sello.
 5. **Resultado**: síntesis imprimible (PDF), descargable y compartible.
+
+Cada etapa se desbloquea al completar la anterior. Los colores por etapa (azul, violeta, amarillo, turquesa) vienen del diseño en Figma.
+
+### Candidatura al sello (sin backend)
+
+La página no sube archivos. Al preparar la candidatura genera un código de referencia, registra los nombres de los archivos de prueba y abre un correo con el resumen y el enlace del proyecto para adjuntar las pruebas. El destinatario se configura en `ETHOS_CONFIG.sealEmail` (al inicio de `js/data.js`); si queda vacío, el correo se abre sin destinatario.
 
 ## Cómo se guarda (sin backend)
 
 | Mecanismo | Para qué |
 |---|---|
 | `localStorage` | Autoguardado de cada cambio. Varios proyectos por navegador (botón *Proyectos*). |
-| Enlace `#/abrir/…` | El proyecto completo va comprimido dentro del enlace. Abrirlo en otro dispositivo lo importa. El fragmento `#` nunca se envía al servidor. |
+| Enlace `#/a/…` | El proyecto completo va comprimido dentro del enlace. Abrirlo en otro dispositivo lo importa. El fragmento `#` nunca se envía al servidor. |
 | Archivo `.json` | Respaldo descargable que se vuelve a cargar desde *Retomar un proyecto*. |
 
-El enlace es una **copia** del momento en que se generó: si siguen editando, hay que generar uno nuevo.
+El enlace es una **copia** del momento en que se generó: si siguen editando, hay que generar uno nuevo. Los enlaces y archivos de la versión anterior del kit (4 fases) ya no se pueden abrir: la página avisa con un mensaje.
 
 ## Estructura
 
 ```
 index.html        Punto de entrada
 css/styles.css    Estética Ethos (tokens en :root)
-js/data.js        Contenido de la metodología: valores, cartas, dimensiones, mitigaciones…
+js/data.js        Contenido de la metodología: pilares, mecánicas, consecuencias, situaciones, preguntas
 js/storage.js     Persistencia (localStorage, enlace comprimido, exportar/importar)
 js/app.js         Lógica y vistas
 assets/hero.jpg   Imagen de portada
 ```
 
-Para cambiar textos, preguntas o valores basta con editar `js/data.js`.
+Para cambiar textos, preguntas o pilares basta con editar `js/data.js`. En cada lista, agregar elementos solo al final: los enlaces compartidos guardan posiciones, así que reordenar o borrar rompe los enlaces ya enviados.
 Tras modificar CSS/JS, sube el número `?v=` en `index.html` para que los navegadores no usen la versión en caché.
 
 ## Probar en local
