@@ -232,7 +232,8 @@
   /* ---------- Router ---------- */
   function parseRoute() {
     const h = location.hash.replace(/^#/, '');
-    if (h.startsWith('/abrir/')) return { name: 'open', code: h.slice(7) };
+    const share = h.match(/^\/(?:a|abrir)\/([A-Za-z0-9_-]+)/);
+    if (share) return { name: 'open', code: share[1] };
     const m = h.match(/^\/fase\/([1-4])$/);
     if (m) return { name: 'phase', n: +m[1] };
     if (h === '/resultado') return { name: 'result' };
@@ -1181,7 +1182,7 @@
       <div class="divider"></div>` : ''}
       <form data-form="paste-link" class="field">
         <label for="paste-link">Pega un enlace de Ethos</label>
-        <div class="add-row"><input id="paste-link" class="input" name="link" placeholder="https://…/#/abrir/…" autocomplete="off"><button class="btn btn-primary btn-sm" type="submit">Abrir</button></div>
+        <div class="add-row"><input id="paste-link" class="input" name="link" placeholder="https://…/#/a/…" autocomplete="off"><button class="btn btn-primary btn-sm" type="submit">Abrir</button></div>
       </form>
       <div class="divider"></div>
       <div class="actions" style="justify-content:space-between;margin-top:0">
@@ -1502,7 +1503,7 @@
     if (kind === 'custom-actor') { addActor({ name: val, dim: form.dataset.dim }); commit(); focusAfter(`[data-form="custom-actor"][data-dim="${form.dataset.dim}"] input`); }
     if (kind === 'custom-item') { project.phase4.items.push({ id: uid(), name: val, effect: '' }); commit(); focusAfter('[data-form="custom-item"] input'); }
     if (kind === 'paste-link') {
-      const m = val.match(/#\/abrir\/([A-Za-z0-9_-]+)/);
+      const m = val.match(/#\/(?:a|abrir)\/([A-Za-z0-9_-]+)/);
       if (!m) { toast('Ese enlace no parece de Ethos.'); return; }
       closeModal();
       openShared(m[1]);
