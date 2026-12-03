@@ -15,7 +15,7 @@
   const toastEl = document.getElementById('toast');
 
   let project = null;
-  const ui = { route: 'landing', phase: 1, selectedVuln: null, modal: null, flip: null };
+  const ui = { route: 'landing', phase: 1, selectedVuln: null, modal: null, flip: null, qIndex: null, qProject: null };
 
   /* ---------- Utilidades ---------- */
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -58,22 +58,30 @@
     return {
       id: uid(), app: 'ethos', schema: 2, name: '', createdAt: t, updatedAt: t,
       s1: { values: [], monetization: [], mechanics: [], revealed: [], intent: {} },
-      s2: { idealPlayer: '', motivation: '', radar: [], radarLevel: {}, drawn: [], discarded: [], analyses: {} },
+      // exposure: respuesta por contexto ('na' | '1' | '2' | '3' | 'unknown')
+      // crosses: claves "contexto::mecánica" elegidas en el cruce (cada una es una carta de situación)
+      s2: { idealPlayer: '', motivation: '', exposure: {}, crosses: [], crossInit: false, analyses: {} },
       s3: { risks: {} },
-      s4: { strategies: {}, contactEmail: '', evidence: [], reference: '' }
+      s4: { strategies: {}, contactEmail: '', evidence: [], reference: '', research: {} }
     };
   }
 
+  const EXPOSURE_IDS = D.exposureOptions.map((o) => o.id);
   function normalize(p) {
     if (!p || p.schema !== 2) return null;
     const b = blankProject();
     for (const k of ['s1', 's2', 's3', 's4']) p[k] = Object.assign(b[k], p[k] || {});
     p.name = p.name || '';
-    // Descartar actores que ya no existen en data.js (p. ej. proyectos de la versión anterior)
     const known = (k) => D.situations.some((t) => t.id === k.split('::')[0]);
-    p.s2.radar = p.s2.radar.filter(known);
-    p.s2.drawn = p.s2.drawn.filter(known);
-    p.s2.discarded = p.s2.discarded.filter(known);
+    const s = p.s2;
+    // Proyectos del radar anterior (marcado a mano + cartas tomadas): migrar al cuestionario y al cruce
+    if (Array.isArray(s.radar)) {
+      if (!Object.keys(s.exposure).length) s.radar.filter(known).forEach((id) => { s.exposure[id] = String(Math.min(3, Math.max(1, (s.radarLevel || {})[id] || 1))); });
+      if (!s.crosses.length && Array.isArray(s.drawn)) { s.crosses = s.drawn.filter((k) => !(s.discarded || []).includes(k)); s.crossInit = s.crosses.length > 0; }
+    }
+    delete s.radar; delete s.radarLevel; delete s.drawn; delete s.discarded;
+    for (const id of Object.keys(s.exposure)) if (!known(id) || !EXPOSURE_IDS.includes(s.exposure[id])) delete s.exposure[id];
+    s.crosses = [...new Set(s.crosses.filter(known))];
     return p;
   }
 
@@ -97,24 +105,49 @@
     }));
   }
 
-  /* Radar de entorno: los vínculos activados se convierten en cartas de situación.
-     Cada carta toma, en orden, la mecánica principal de cada nivel de intencionalidad. */
+  /* Contexto del jugador ideal: cada respuesta del cuestionario define un eje del radar de exposición.
+     El radar es un resultado: se construye solo a medida que el equipo responde. */
   const situationById = (id) => D.situations.find((t) => t.id === id);
-  const radarLevel = (id) => (s2().radar.includes(id) ? s2().radarLevel[id] || 1 : 0);
-  function situationCards() {
-    const n = levelMechanics().flatMap((x) => x.mechanics.slice(0, 1));
-    return s2().radar.map((id, i) => {
-      const t = situationById(id);
-      const m = n[i % n.length] || 'Mecánica seleccionada';
-      return { ...t, key: `${t.id}::${m}`, mechanic: m, n: i + 1 };
-    });
+  const answer = (id) => s2().exposure[id] || '';
+  const expLevel = (id) => (/^[123]$/.test(answer(id)) ? +answer(id) : 0);
+  const expLabel = (id) => D.exposureOptions.find((o) => o.id === answer(id))?.label || 'Sin responder';
+  const answeredCount = () => D.situations.filter((t) => answer(t.id)).length;
+  const allAnswered = () => answeredCount() === D.situations.length;
+  const knowledgeGaps = () => D.situations.filter((t) => answer(t.id) === 'unknown');
+  // Contextos expuestos (columnas del cruce), de mayor a menor exposición
+  const exposedContexts = () => D.situations.filter((t) => expLevel(t.id) > 0).sort((a, b) => expLevel(b.id) - expLevel(a.id));
+  // Mecánicas de la etapa 01 con consecuencias clasificadas (filas del cruce), primero las centrales
+  const crossMechanics = () => [...new Set(levelMechanics().flatMap((x) => x.mechanics))];
+  // Consecuencia de la etapa 01 asociada a una mecánica (la más intencionada primero)
+  function consequenceOf(m) {
+    const order = D.intentionality.map((l) => l.id);
+    return activeConsequences().filter((c) => c.mechanic === m && s1().intent[c.id])
+      .sort((a, b) => order.indexOf(s1().intent[a.id]) - order.indexOf(s1().intent[b.id]))[0] || null;
   }
-  const activeActors = () => situationCards()
-    .filter((c) => s2().drawn.includes(c.key) && !s2().discarded.includes(c.key))
-    .map((c) => ({ ...c, id: c.key }));
+  // Sugerencia inicial del cruce: cada contexto expuesto con una mecánica, en orden
+  function suggestedCrosses() {
+    const M = crossMechanics();
+    return M.length ? exposedContexts().map((t, i) => `${t.id}::${M[i % M.length]}`) : [];
+  }
+  // Cartas de situación = cruces vigentes (contexto aún expuesto y mecánica aún presente)
+  function situationCards() {
+    const C = exposedContexts().map((t) => t.id);
+    const M = crossMechanics();
+    return s2().crosses
+      .map((key) => { const [sid, m] = key.split('::'); return { key, sid, m }; })
+      .filter((x) => C.includes(x.sid) && M.includes(x.m))
+      .sort((a, b) => C.indexOf(a.sid) - C.indexOf(b.sid) || M.indexOf(a.m) - M.indexOf(b.m))
+      .map((x, i) => {
+        const cons = consequenceOf(x.m);
+        return { ...situationById(x.sid), id: x.key, key: x.key, sid: x.sid, mechanic: x.m, level: expLevel(x.sid),
+          consequence: cons ? cons.text : '', intent: cons ? levelLabel(s1().intent[cons.id]) : '', n: i + 1 };
+      });
+  }
+  const activeActors = situationCards;
   const analysis = (key) => s2().analyses[key] || {};
   const vulnerabilities = () => activeActors().filter((a) => filled(analysis(a.id).vulnerability))
-    .map((a) => ({ id: a.id, actor: a.actor, mechanic: a.mechanic, phrase: analysis(a.id).vulnerability.trim() }));
+    .map((a) => ({ id: a.id, sid: a.sid, actor: a.actor, context: a.short, level: a.level, mechanic: a.mechanic,
+      consequence: a.consequence, phrase: analysis(a.id).vulnerability.trim() }));
   const risk = (id) => project.s3.risks[id];
   const riskScore = (id) => (risk(id) ? risk(id).probability + risk(id).severity * 2 : 0);
   const prioritized = () => vulnerabilities().slice().sort((a, b) => riskScore(b.id) - riskScore(a.id));
@@ -138,9 +171,9 @@
       const A = activeActors();
       return [
         { ok: filled(s2().idealPlayer) && filled(s2().motivation), label: 'Ficha del jugador ideal' },
-        { ok: s2().radar.length >= 3, label: 'Al menos 3 actores activados en el radar' },
-        { ok: A.length >= 3, label: 'Al menos 3 actores activos (no descartados)' },
-        { ok: A.length > 0 && A.every((a) => [...D.analysisQuestions.map((q) => q.id), 'vulnerability'].every((k) => filled(analysis(a.id)[k]))), label: 'Análisis completo de cada actor' }
+        { ok: allAnswered(), label: `Contexto del jugador ideal: ${answeredCount()}/${D.situations.length} preguntas respondidas` },
+        { ok: A.length > 0, label: 'Al menos un cruce de mecánica y contexto' },
+        { ok: A.length > 0 && A.every((a) => [...D.analysisQuestions.map((q) => q.id), 'vulnerability'].every((k) => filled(analysis(a.id)[k]))), label: 'Análisis completo de cada carta de situación' }
       ];
     }
     if (n === 3) {
@@ -330,6 +363,30 @@
       </div>
     </section>
 
+    <section class="section flow-section" id="conexion">
+      <div class="container">
+        <div class="phases-head">
+          <div>
+            <span class="kicker">Conexión metodológica</span>
+            <h2 class="display">Cada herramienta responde una pregunta</h2>
+          </div>
+          <p class="muted" style="max-width:40ch;margin:0">Lo que produce una herramienta es la materia prima de la siguiente. El radar conecta las decisiones de diseño con las personas a las que podrían afectar.</p>
+        </div>
+        <ol class="flow">${D.methodFlow.map((s) => `
+          <li class="flow-step phase-${s.phase} ${s.highlight ? 'hl' : ''}">
+            <span class="flow-tag">${esc(s.tag)}</span>
+            <p class="flow-q">${esc(s.q)}</p>
+            <span class="flow-out"><small>Produce</small>${esc(s.out)}</span>
+          </li>`).join('')}
+          <li class="flow-step flow-seal">
+            <span class="flow-tag">${I.shield} Cierre</span>
+            <p class="flow-q">Candidatura al ${esc(CFG.sealName || 'sello')}</p>
+            <span class="flow-out"><small>Con</small>Pruebas de los cambios implementados</span>
+          </li>
+        </ol>
+      </div>
+    </section>
+
     <section class="section final-cta">
       <div class="floor" aria-hidden="true"></div>
       <div class="arc" aria-hidden="true"></div>
@@ -515,7 +572,6 @@
   /* ---------- ETAPA 02 · Situaciones ---------- */
   function stage2View() {
     const lm = levelMechanics();
-    const cards = situationCards();
     const A = activeActors();
     return `
       ${stageHead(2)}
@@ -525,39 +581,89 @@
       ${block('02', 'Ficha del jugador ideal', 'Punto de comparación', `<div class="two">
         ${textArea('¿Qué jugador es ideal para esta experiencia?', 'idealPlayer', s2().idealPlayer)}
         ${textArea('¿Qué lo motiva a jugar?', 'motivation', s2().motivation)}</div>`)}
-      ${radarBlock()}
-      ${block('03', 'Cartas de situación', 'Cada participante toma una al azar', cards.length ? `
-        <div class="note-line">${I.sparkle}<p>Estas cartas combinan las mecánicas priorizadas en la etapa 01 con los actores descubiertos en el radar. Ya no son perfiles aislados: son situaciones que podrían ocurrir alrededor de su jugador ideal.</p></div>
-        <div class="block-tools"><button class="btn btn-ghost btn-sm" data-act="draw-random">${I.shuffle} Tomar una carta al azar</button>
-          <span class="counter"><b>${A.length}</b> actores activos</span></div>
-        <div class="sit-grid">${cards.map(sitCard).join('')}</div>` : '<div class="empty">Activen actores en el radar para generar las cartas.</div>')}
+      ${contextBlock()}
+      ${crossBlock()}
       ${A.map((a, i) => analysisBlock(a, i)).join('')}
       ${stageNav(2)}`;
   }
 
-  function sitCard(c) {
-    const drawn = s2().drawn.includes(c.key);
-    const discarded = s2().discarded.includes(c.key);
-    if (!drawn) {
-      return `<button class="sit hidden-card" data-act="draw" data-id="${esc(c.key)}" data-flip="${esc(c.key)}">
-        ${I.users}<strong>Tomar carta</strong><small>${esc(c.relation)} · ${esc(c.mechanic)}</small></button>`;
+  /* Pregunta activa del cuestionario (N = resumen final) */
+  function currentQ() {
+    const N = D.situations.length;
+    if (ui.qIndex == null || ui.qProject !== project.id) {
+      ui.qProject = project.id;
+      const i = D.situations.findIndex((t) => !answer(t.id));
+      ui.qIndex = i < 0 ? N : i;
     }
-    return `<article class="sit drawn ${discarded ? 'discarded' : ''}" data-flip="${esc(c.key)}">
-      <header class="sit-top"><span class="label phase-color">Situación / ${pad(c.n)}</span><i aria-hidden="true"></i></header>
-      <div class="sit-who"><span class="sit-icon">${I.users}</span>
-        <span><small class="label">Perfil expuesto</small><strong>${esc(c.actor)}</strong></span></div>
-      <div class="sit-link">
-        <span><small class="label">Mecánica activa</small><b class="phase-color">${esc(c.mechanic)}</b></span>
-        ${I.chev}
-        <span><small class="label">Actor expuesto</small><b>${esc(c.relation)}</b></span>
-      </div>
-      <div class="sit-scene"><small class="label phase-color">Escenario de fricción</small><p>${esc(c.situation)}</p></div>
-      <button class="btn btn-sm ${discarded ? 'btn-ghost' : 'btn-outline'}" data-act="discard" data-id="${esc(c.key)}">${discarded ? 'Actor descartado · recuperar' : 'Descartar si es similar al ideal'}</button>
-    </article>`;
+    return Math.max(0, Math.min(ui.qIndex, N));
   }
 
-  /* Radar chart: un eje por vínculo; anillos = presencia en el entorno del jugador ideal */
-  function radarSvg(interactive) {
+  const researchTip = (t) => 'Investiguen ' + t.question.replace(/^¿\s*/, '').replace(/\?\s*$/, '').replace(/^./, (c) => c.toLowerCase())
+    + ' (entrevistas o encuestas a jugadores, datos de uso, estudios existentes).';
+
+  function contextBlock() {
+    const ready = filled(s2().idealPlayer) && filled(s2().motivation);
+    const N = D.situations.length;
+    const qi = currentQ();
+    const done = answeredCount();
+    const gaps = knowledgeGaps();
+    let left;
+    if (!ready) {
+      left = `<div class="q-card is-locked">${I.lock}<p>Completen la ficha del jugador ideal para responder las preguntas de contexto.</p></div>`;
+    } else if (qi >= N) {
+      left = `<div class="q-card is-done">
+        <div class="q-progress" aria-hidden="true"><i style="width:${(done / N) * 100}%"></i></div>
+        <span class="label phase-color">Contexto completo · ${done} de ${N}</span>
+        <h3 class="q-title">Así se expone su jugador ideal</h3>
+        <div class="q-summary">${D.situations.map((t, i) => `
+          <button class="q-chip a-${answer(t.id) || 'none'}" data-act="q-go" data-n="${i}" aria-label="Revisar ${esc(t.short)}: ${esc(expLabel(t.id))}">
+            <small>${esc(t.short)}</small><b>${esc(expLabel(t.id))}</b></button>`).join('')}</div>
+        <p class="hint">Toquen un contexto para cambiar su respuesta. El radar y las cartas se actualizan solos.</p>
+      </div>`;
+    } else {
+      const t = D.situations[qi];
+      const cur = answer(t.id);
+      left = `<div class="q-card">
+        <div class="q-progress" aria-hidden="true"><i style="width:${(done / N) * 100}%"></i></div>
+        <span class="label phase-color">Pregunta ${qi + 1} de ${N} · ${esc(t.short)}</span>
+        <h3 class="q-title" id="q-title">${esc(t.question)}</h3>
+        <p class="q-ideal">Pensando en: <b>${esc(s2().idealPlayer)}</b></p>
+        <div class="q-options" role="radiogroup" aria-labelledby="q-title">${D.exposureOptions.map((o) => `
+          <button class="q-opt ${cur === o.id ? 'on' : ''} ${o.id === 'unknown' ? 'is-unknown' : ''}" role="radio" aria-checked="${cur === o.id}" data-act="expose" data-id="${t.id}" data-v="${o.id}">
+            <span class="q-radio" aria-hidden="true"></span><span><strong>${esc(o.label)}</strong><small>${esc(o.hint)}</small></span></button>`).join('')}</div>
+        <div class="q-nav">
+          <button class="btn btn-text btn-sm ${qi === 0 ? 'is-disabled' : ''}" data-act="q-go" data-n="${qi - 1}" ${qi === 0 ? 'aria-disabled="true"' : ''}>${I.back} Anterior</button>
+          <button class="btn btn-phase btn-sm ${cur ? '' : 'is-disabled'}" data-act="q-next" ${cur ? '' : 'aria-disabled="true"'}>${qi === N - 1 ? 'Ver resumen' : 'Siguiente'} ${I.arrow}</button>
+        </div>
+      </div>`;
+    }
+    return block('02B', 'Contexto del jugador ideal', `${done}/${N} respondidas`, `
+      <div class="radar-grid">
+        <div class="q-col">
+          <p class="hint">Preguntas breves sobre el entorno real de su jugador ideal. No hay respuestas correctas: describan lo que creen que ocurre y reconozcan lo que no saben.</p>
+          ${left}
+        </div>
+        <div class="radar-col">
+          <span class="kicker">Radar de exposición</span>
+          <div class="radar-wrap ${ready ? '' : 'locked'}">${radarSvg(ready && qi < N ? qi : -1, ready)}</div>
+          <p class="radar-caption">El radar se construye automáticamente a medida que responden.</p>
+          <div class="radar-legend">${D.radarLevels.map((l, i) => `<span><b>${i + 1}</b>${esc(l)}</span>`).join('')}<span><b class="q">?</b>Sin información</span></div>
+        </div>
+      </div>
+      ${gaps.length ? gapsPanel(gaps) : ''}`);
+  }
+
+  function gapsPanel(gaps) {
+    return `<div class="gaps" role="note">
+      <div class="gaps-head">${I.alert}<div><span class="label">Vacíos de conocimiento · ${gaps.length}</span>
+        <p>El equipo no cuenta con información suficiente sobre ${gaps.length === 1 ? 'este contexto' : 'estos contextos'}. No aparecen en el radar ni generan cartas: recomendamos investigarlos antes de dar por cerrada la evaluación.</p></div></div>
+      <ul>${gaps.map((t) => `<li><strong>${esc(t.short)}</strong><span>${esc(researchTip(t))}</span></li>`).join('')}</ul>
+    </div>`;
+  }
+
+  /* Radar de exposición: un eje por contexto. Es un resultado, no un control:
+     solo los nombres de los ejes llevan a su pregunta. */
+  function radarSvg(cur = -1, interactive = false) {
     const T = D.situations;
     const N = T.length;
     const R0 = 36, R = 170;
@@ -566,64 +672,81 @@
     const pt = (i, r) => [Math.cos(ang(i)) * r, Math.sin(ang(i)) * r];
     const f = (n) => n.toFixed(1);
     const rings = [1, 2, 3].map((k) => `<polygon class="ring" points="${T.map((_, i) => pt(i, rad(k)).map(f).join(',')).join(' ')}"/>`).join('');
-    const spokes = T.map((_, i) => { const [x, y] = pt(i, rad(3)); return `<line class="spoke" x1="0" y1="0" x2="${f(x)}" y2="${f(y)}"/>`; }).join('');
-    const shape = T.map((t, i) => pt(i, radarLevel(t.id) ? rad(radarLevel(t.id)) : R0 * 0.5).map(f).join(',')).join(' ');
-    const dots = T.map((t, i) => [1, 2, 3].map((k) => {
-      const [x, y] = pt(i, rad(k));
-      const lv = radarLevel(t.id);
-      const cls = lv === k ? 'on' : lv > k ? 'under' : '';
-      const attrs = interactive ? `data-act="radar" data-id="${t.id}" data-level="${k}" role="button" tabindex="0" aria-pressed="${lv === k}" aria-label="${esc(t.relation)}: ${D.radarLevels[k - 1]}"` : 'aria-hidden="true"';
-      return `<g class="rdot ${cls}" ${attrs}><circle class="hit" cx="${f(x)}" cy="${f(y)}" r="15"/><circle class="dot" cx="${f(x)}" cy="${f(y)}" r="${lv === k ? 8 : 5}"/></g>`;
-    }).join('')).join('');
+    const spokes = T.map((t, i) => { const [x, y] = pt(i, rad(3)); return `<line class="spoke ${i === cur ? 'cur' : ''} ${answer(t.id) === 'unknown' ? 'unknown' : ''}" x1="0" y1="0" x2="${f(x)}" y2="${f(y)}"/>`; }).join('');
+    const any = T.some((t) => expLevel(t.id));
+    const shape = T.map((t, i) => pt(i, expLevel(t.id) ? rad(expLevel(t.id)) : R0).map(f).join(',')).join(' ');
+    const marks = T.map((t, i) => {
+      const lv = expLevel(t.id);
+      if (lv) { const [x, y] = pt(i, rad(lv)); return `<circle class="rdot-on" cx="${f(x)}" cy="${f(y)}" r="7"/>`; }
+      if (answer(t.id) === 'unknown') {
+        const [x, y] = pt(i, rad(1.5));
+        return `<g class="runknown"><circle cx="${f(x)}" cy="${f(y)}" r="11"/><text x="${f(x)}" y="${f(y + 4.5)}" text-anchor="middle">?</text></g>`;
+      }
+      return '';
+    }).join('');
     const labels = T.map((t, i) => {
       const [x, y] = pt(i, R + 22);
       const c = Math.cos(ang(i));
       const anchor = c > 0.3 ? 'start' : c < -0.3 ? 'end' : 'middle';
-      const words = t.relation.split(' ');
       const lines = [];
-      words.forEach((w) => { const l = lines[lines.length - 1]; if (l && (l + ' ' + w).length <= 15) lines[lines.length - 1] = l + ' ' + w; else lines.push(w); });
-      const dy0 = y < -R * 0.6 ? -(lines.length - 1) * 17 : y > R * 0.6 ? 8 : -((lines.length - 1) * 17) / 2 + 5;
-      const lv = radarLevel(t.id);
-      const attrs = interactive ? `data-act="radar" data-id="${t.id}" data-level="${lv ? 0 : 1}" role="button" tabindex="0" aria-pressed="${!!lv}"` : '';
-      return `<text class="rlabel ${lv ? 'on' : ''}" x="${f(x)}" y="${f(y + dy0)}" text-anchor="${anchor}" ${attrs}>${lines.map((l, j) => `<tspan x="${f(x)}" dy="${j ? '1.15em' : 0}">${esc(l)}</tspan>`).join('')}</text>`;
+      t.short.split(' ').forEach((w) => { const l = lines[lines.length - 1]; if (l && (l + ' ' + w).length <= 15) lines[lines.length - 1] = l + ' ' + w; else lines.push(w); });
+      const a = answer(t.id);
+      const val = a ? (a === 'unknown' ? 'Sin información' : a === 'na' ? 'No aplica' : D.radarLevels[+a - 1]) : '';
+      const n = lines.length + (val ? 1 : 0);
+      const dy0 = y < -R * 0.6 ? -(n - 1) * 17 : y > R * 0.6 ? 8 : -((n - 1) * 17) / 2 + 5;
+      const attrs = interactive ? `data-act="q-go" data-n="${i}" role="button" tabindex="0" aria-label="Pregunta ${i + 1}: ${esc(t.short)}${val ? ', ' + esc(val) : ''}"` : '';
+      return `<text class="rlabel ${i === cur ? 'cur' : ''} ${a ? 'a-' + a : ''}" x="${f(x)}" y="${f(y + dy0)}" text-anchor="${anchor}" ${attrs}>${lines.map((l, j) => `<tspan x="${f(x)}" dy="${j ? '1.15em' : 0}">${esc(l)}</tspan>`).join('')}${val ? `<tspan class="rval" x="${f(x)}" dy="1.25em">${esc(val)}</tspan>` : ''}</text>`;
     }).join('');
-    return `<svg class="radar" viewBox="-320 -262 640 530" role="group" aria-label="Radar de entorno del jugador ideal">
-      ${rings}${spokes}<polygon class="shape" points="${shape}"/>
+    return `<svg class="radar" viewBox="-320 -262 640 540" role="img" aria-label="Radar de exposición del jugador ideal: ${T.map((t) => `${esc(t.short)} ${esc(expLabel(t.id)).toLowerCase()}`).join('; ')}">
+      ${rings}${spokes}${any ? `<polygon class="shape" points="${shape}"/>` : ''}
       <circle class="core" r="${R0 - 4}"/><text class="core-text" y="-2" text-anchor="middle"><tspan x="0">Jugador</tspan><tspan x="0" dy="13">ideal</tspan></text>
-      ${dots}${labels}</svg>`;
+      ${marks}${labels}</svg>`;
   }
 
-  function radarBlock() {
-    const ready = filled(s2().idealPlayer) && filled(s2().motivation);
-    const sel = s2().radar.map(situationById);
-    return block('02B', 'Radar de entorno no considerado', `${sel.length}/3 actores mínimos`, `
-      <div class="radar-grid">
-        <div>
-          <span class="kicker">Puente hacia las situaciones</span>
-          <h3 class="display radar-title">Tu jugador ideal no juega aislado.</h3>
-          <p class="hint">Cada eje es un vínculo que podría rodear a ese jugador. Marquen en el radar cuán presente está en su entorno (${D.radarLevels.map((l, i) => `${i + 1} ${l.toLowerCase()}`).join(' · ')}). Activen al menos tres que el equipo no había considerado: se convertirán en las cartas del siguiente punto.</p>
-          <div class="ideal-ref">
-            <small class="label phase-color">Definición del equipo</small>
-            <strong>${esc(s2().idealPlayer) || 'Describe primero al jugador ideal.'}</strong>
-            <span>Motivación: ${esc(s2().motivation) || 'Aún no definida'}</span>
-          </div>
-        </div>
-        <div class="radar-wrap ${ready ? '' : 'locked'}">
-          ${radarSvg(ready)}
-          ${ready ? `<div class="radar-controls" role="group" aria-label="Presencia de cada vínculo">${D.situations.map((t) => `
-            <div class="rc-row"><span>${esc(t.relation)}</span><span class="rc-seg">${D.radarLevels.map((l, i) => `<button data-act="radar" data-id="${t.id}" data-level="${i + 1}" class="${radarLevel(t.id) === i + 1 ? 'on' : ''}" aria-pressed="${radarLevel(t.id) === i + 1}" aria-label="${esc(t.relation)}: ${esc(l)}">${i + 1}</button>`).join('')}</span></div>`).join('')}</div>` : ''}
-          ${ready ? `<div class="radar-legend">${D.radarLevels.map((l, i) => `<span><b>${i + 1}</b>${esc(l)}</span>`).join('')}<span class="faint">Toca de nuevo un punto para quitarlo</span></div>`
-            : '<p class="radar-lock">Completen la ficha del jugador ideal para activar el radar.</p>'}
-        </div>
-      </div>
-      ${sel.length ? `<div class="radar-picked">${sel.map((t) => `
-        <article><span class="label phase-color">${esc(t.relation)} · ${esc(D.radarLevels[radarLevel(t.id) - 1])}</span>
-          <strong>${esc(t.actor)}</strong><p>${esc(t.blindSpot)}</p></article>`).join('')}</div>` : ''}`);
+  /* Cruce: filas = mecánicas de la etapa 01, columnas = contextos expuestos en el radar */
+  const mechanicLevel = (m) => levelLabel((levelMechanics().find((x) => x.mechanics.includes(m)) || {}).level);
+  function crossBlock() {
+    const C = exposedContexts();
+    const M = crossMechanics();
+    const cards = situationCards();
+    let inner;
+    if (!allAnswered()) inner = '<div class="empty">Respondan las preguntas de contexto: los contextos expuestos se cruzarán con las mecánicas de la etapa 01.</div>';
+    else if (!C.length) inner = '<div class="empty">Ningún contexto quedó expuesto (todos “No aplica” o sin información suficiente). Revisen las respuestas o investiguen los vacíos de conocimiento.</div>';
+    else if (!M.length) inner = '<div class="empty">Clasifiquen las consecuencias en la etapa 01 para tener mecánicas que cruzar.</div>';
+    else inner = `
+      <p class="cross-q">¿Qué sucede cuando una decisión de diseño se enfrenta a una situación no contemplada?</p>
+      <p class="hint">Cada fila es una mecánica de la etapa 01 y cada columna un contexto expuesto en el radar, de mayor a menor exposición. Marquen los cruces que quieren analizar: cada uno genera una carta de situación. Para empezar, proponemos un cruce por contexto.</p>
+      <div class="table-wrap cross-wrap"><table class="cross">
+        <thead><tr><th scope="col"><span class="label">Mecánica / Contexto</span></th>${C.map((t) => `
+          <th scope="col"><span>${esc(t.short)}</span><small class="lv lv-${expLevel(t.id)}">${esc(D.radarLevels[expLevel(t.id) - 1])}</small></th>`).join('')}</tr></thead>
+        <tbody>${M.map((m) => `<tr><th scope="row"><span>${esc(m)}</span><small>${esc(mechanicLevel(m))}</small></th>${C.map((t) => {
+          const key = `${t.id}::${m}`;
+          const on = s2().crosses.includes(key);
+          return `<td><button class="xcell ${on ? 'on' : ''}" data-act="cross" data-id="${esc(key)}" aria-pressed="${on}" aria-label="${esc(m)} con ${esc(t.short)}">${on ? I.check : I.plus}</button></td>`;
+        }).join('')}</tr>`).join('')}</tbody>
+      </table></div>
+      <div class="block-tools"><span class="counter"><b>${cards.length}</b> ${cards.length === 1 ? 'carta de situación' : 'cartas de situación'}</span></div>
+      ${cards.length ? `<div class="sit-grid">${cards.map(sitCard).join('')}</div>` : '<div class="empty">Marquen al menos un cruce para generar una carta.</div>'}`;
+    return block('03', 'Cruce de mecánicas y contextos', 'Cartas de situación', inner);
+  }
+
+  function sitCard(c) {
+    const v = analysis(c.id).vulnerability;
+    return `<article class="sit drawn">
+      <header class="sit-top"><span class="label phase-color">Carta de situación / ${pad(c.n)}</span><i aria-hidden="true"></i></header>
+      <div class="sit-chips"><span class="chip mech">${esc(c.mechanic)}</span><span class="chip ctx">${esc(c.short)} · ${esc(D.radarLevels[c.level - 1])}</span></div>
+      <div class="sit-who"><span class="sit-icon">${I.users}</span>
+        <span><small class="label">Perfil expuesto</small><strong>${esc(c.actor)}</strong></span></div>
+      <div class="sit-scene"><small class="label phase-color">Escenario</small><p>${esc(c.situation)}</p></div>
+      ${c.consequence ? `<div class="sit-cons"><small class="label">Consecuencia · etapa 01</small><p>${esc(c.consequence)}</p></div>` : ''}
+      <div class="sit-vuln ${filled(v) ? '' : 'pending'}"><small class="label phase-color">Vulnerabilidad identificada</small>
+        <p>${filled(v) ? esc(v) : `Se completa en el análisis A${c.n}.`}</p></div>
+    </article>`;
   }
 
   function analysisBlock(a, i) {
     const an = analysis(a.id);
-    return block('A' + (i + 1), 'Análisis · ' + a.actor, a.mechanic, `
+    return block('A' + (i + 1), 'Análisis · ' + a.actor, `${a.mechanic} × ${a.short}`, `
       <div class="two">${D.analysisQuestions.map((q) => textArea(q.q, 'an', an[q.id], { id: a.id, k: q.id })).join('')}</div>
       <label class="vuln-box" for="vuln-${i}">
         <span class="label phase-color">Vulnerabilidad en una frase · incluye al usuario afectado</span>
@@ -636,6 +759,7 @@
     const V = vulnerabilities();
     if (!ui.selectedVuln || !V.some((v) => v.id === ui.selectedVuln)) ui.selectedVuln = (V.find((v) => !risk(v.id)) || V[0] || {}).id || null;
     const P = prioritized();
+    const sel = V.find((v) => v.id === ui.selectedVuln);
     return `
       ${stageHead(3)}
       <section class="risk-layout">
@@ -645,7 +769,8 @@
             <p class="hint">Selecciona una frase y posiciónala en la matriz.</p>
             <div class="vuln-list">${V.map((v, i) => `
               <button class="vuln ${ui.selectedVuln === v.id ? 'on' : ''} ${risk(v.id) ? 'placed' : ''}" data-act="select-vuln" data-id="${esc(v.id)}" aria-pressed="${ui.selectedVuln === v.id}">
-                <small class="phase-color">V-${pad(i + 1)}${risk(v.id) ? ` · P${risk(v.id).probability} G${risk(v.id).severity}` : ''}</small><strong>${esc(v.phrase)}</strong></button>`).join('')}</div>
+                <small class="phase-color">V-${pad(i + 1)}${risk(v.id) ? ` · P${risk(v.id).probability} G${risk(v.id).severity}` : ''}</small><strong>${esc(v.phrase)}</strong>
+                <span class="exp-chip">${esc(v.context)} · ${esc(D.radarLevels[v.level - 1])}</span></button>`).join('')}</div>
           </div>
         </div>
         <div class="block matrix-box">
@@ -653,10 +778,11 @@
             <div class="axis top"><span>Gravedad alta</span><span>Prioridad crítica</span></div>
             <div class="risk-matrix">${[3, 2, 1].map((sev) => [1, 2, 3].map((prob) => {
               const here = V.filter((v) => risk(v.id)?.probability === prob && risk(v.id)?.severity === sev);
-              return `<button class="cell" data-heat="${prob + sev}" data-act="place" data-p="${prob}" data-s="${sev}" aria-label="Probabilidad ${prob}, gravedad ${sev}">
-                <small>P${prob} · G${sev}</small>${here.map((v) => `<span class="tok">${esc(v.actor)}</span>`).join('')}</button>`;
+              return `<button class="cell ${sel && sel.level === prob ? 'ref' : ''}" data-heat="${prob + sev}" data-act="place" data-p="${prob}" data-s="${sev}" aria-label="Probabilidad ${prob}, gravedad ${sev}">
+                <small>P${prob} · G${sev}</small>${here.map((v) => `<span class="tok">${esc(v.context)}</span>`).join('')}</button>`;
             }).join('')).join('')}</div>
             <div class="axis"><span>Probabilidad baja</span><span>Probabilidad alta</span></div>
+            ${sel ? `<p class="ref-note"><i aria-hidden="true"></i><span>Referencia del radar: exposición <b>${esc(D.radarLevels[sel.level - 1].toLowerCase())}</b> en ${esc(sel.context.toLowerCase())}. Informa la probabilidad, no la determina.</span></p>` : ''}
           </div>
         </div>
         <div class="prompts">
@@ -664,11 +790,33 @@
           ${promptCard('Para definir probabilidad', D.probabilityPrompts)}
         </div>
       </section>
+      ${originBlock(sel)}
       ${block('P', 'Orden de prioridad', 'Resultado de la matriz', `<div class="prio-list">${P.map((v, i) => `
         <div class="prio-row"><span class="phase-color">${pad(i + 1)}</span>
-          <span><strong>${esc(v.phrase)}</strong><small>${esc(v.mechanic)} · ${esc(v.actor)}</small></span>
+          <span><strong>${esc(v.phrase)}</strong><small>${esc(v.mechanic)} · ${esc(v.context)} (${esc(D.radarLevels[v.level - 1].toLowerCase())})</small></span>
           <b class="phase-color">${risk(v.id) ? `${risk(v.id).probability + risk(v.id).severity}/6` : '—'}</b></div>`).join('')}</div>`)}
       ${stageNav(3)}`;
+  }
+
+  /* Ficha de origen: de qué etapa viene cada dato de la vulnerabilidad seleccionada */
+  function originBlock(v) {
+    if (!v) return '';
+    const r = risk(v.id);
+    const rows = [
+      ['Mecánica', v.mechanic, 'Etapa 01', 1],
+      ['Consecuencia', v.consequence || '—', 'Etapa 01', 1],
+      ['Contexto de exposición', `${v.context} · ${v.actor}`, 'Radar · Etapa 02', 2],
+      ['Frecuencia de exposición', D.radarLevels[v.level - 1], 'Radar · Etapa 02', 2],
+      ['Vulnerabilidad', v.phrase, 'Carta de situación', 2],
+      ['Probabilidad y gravedad', r ? `Probabilidad ${r.probability} · Gravedad ${r.severity}` : 'Por definir en la matriz', 'Etapa 03', 3],
+      ['Estrategia de mitigación', strategyDone(v.id) ? strategy(v.id).proposal : 'Se define en la etapa 04', 'Etapa 04', 4]
+    ];
+    return block('F', 'Ficha de origen', 'Vulnerabilidad seleccionada', `
+      <div class="table-wrap"><table class="origin">
+        <thead><tr><th scope="col">Información</th><th scope="col">Contenido</th><th scope="col">Origen</th></tr></thead>
+        <tbody>${rows.map(([a, b, c, ph]) => `<tr class="${ph === 3 ? 'is-now' : ''}"><th scope="row">${a}</th><td>${esc(b)}</td><td><span class="origin-tag phase-${ph}">${c}</span></td></tr>`).join('')}</tbody>
+      </table></div>
+      <div class="note-line">${I.alert}<p><b>La exposición informa, no determina.</b> Una exposición frecuente no implica necesariamente una alta probabilidad de daño. Usen el radar como referencia para discutir la probabilidad: en la matriz, la columna punteada corresponde a la exposición de este contexto.</p></div>`);
   }
 
   function promptCard(title, prompts) {
@@ -685,14 +833,19 @@
       ${stageHead(4)}
       ${V.map((v, i) => {
         const st = strategy(v.id);
-        return block('S' + (i + 1), 'Ficha de estrategia', `${v.actor} · ${v.mechanic}`, `
-          <div class="vuln-box static"><span class="label phase-color">Vulnerabilidad que aborda</span><strong>${esc(v.phrase)}</strong></div>
+        const r = risk(v.id);
+        return block('S' + (i + 1), 'Ficha de estrategia', `${v.mechanic} × ${v.context}`, `
+          <div class="vuln-box static"><span class="label phase-color">Vulnerabilidad que aborda</span><strong>${esc(v.phrase)}</strong>
+            <span class="trace"><span>Mecánica: <b>${esc(v.mechanic)}</b></span><span>Contexto: <b>${esc(v.context)} · ${esc(D.radarLevels[v.level - 1].toLowerCase())}</b></span>${r ? `<span>Riesgo: <b>P${r.probability} · G${r.severity}</b></span>` : ''}</span></div>
           <div class="two">
             ${D.strategyFields.map((f) => textArea(f.q, 'st', st[f.id], { id: v.id, k: f.id, placeholder: f.placeholder })).join('')}
             <label class="field" for="owner-${i}"><span class="label">Responsable de implementar</span>
               <input id="owner-${i}" class="input" data-bind="st" data-id="${esc(v.id)}" data-k="owner" value="${esc(st.owner || '')}" placeholder="Nombre, rol o equipo"></label>
           </div>`);
       }).join('')}
+      ${knowledgeGaps().length ? block('I', 'Investigación pendiente', 'Vacíos de conocimiento', `
+        <p class="hint">En la etapa 02 el equipo indicó que no cuenta con información suficiente sobre ${knowledgeGaps().length === 1 ? 'este contexto' : 'estos contextos'}. Registren cómo lo investigarán: también es evidencia de mejora para la candidatura.</p>
+        <div class="two">${knowledgeGaps().map((t) => textArea(`${t.short} · ¿Cómo lo van a investigar?`, 'research', s4.research[t.id], { id: t.id, placeholder: researchTip(t) })).join('')}</div>`) : ''}
 
       <section class="seal">
         <div class="seal-grid">
@@ -763,20 +916,26 @@
         <div class="label" style="margin-top:16px">Mecánicas presentes</div><div class="pills">${s1().mechanics.map((m) => `<span class="pill">${esc(m)}</span>`).join('') || '<span class="faint">—</span>'}</div>
         <div style="margin-top:20px">${intentBoard(act)}</div>`)}</div>
 
-      <div class="phase-2">${block('02', 'Situaciones', 'Actores y vulnerabilidades', `
+      <div class="phase-2">${block('02', 'Situaciones', 'Contextos, exposición y vulnerabilidades', `
         <div class="two">
           <div><div class="label">Jugador ideal</div><p>${esc(s2().idealPlayer) || '<span class="faint">—</span>'}</p></div>
           <div><div class="label">Qué lo motiva</div><p>${esc(s2().motivation) || '<span class="faint">—</span>'}</p></div>
         </div>
-        ${s2().radar.length ? `<div class="label">Radar de entorno</div><div class="radar-result">${radarSvg(false)}</div>` : ''}
+        ${answeredCount() ? `<div class="radar-result-grid">
+          <div class="radar-result">${radarSvg(-1, false)}</div>
+          <div><div class="label">Radar de exposición</div><div class="q-summary static">${D.situations.map((t) => `
+            <span class="q-chip a-${answer(t.id) || 'none'}"><small>${esc(t.short)}</small><b>${esc(expLabel(t.id))}</b></span>`).join('')}</div>
+            ${knowledgeGaps().length ? `<div class="label" style="margin-top:16px">Vacíos de conocimiento · investigación recomendada</div>
+              <ul class="gap-list">${knowledgeGaps().map((t) => `<li><b>${esc(t.short)}</b>${filled(project.s4.research[t.id]) ? esc(project.s4.research[t.id]) : esc(researchTip(t))}</li>`).join('')}</ul>` : ''}
+          </div></div>` : ''}
         ${activeActors().length ? `<div class="table-wrap"><table class="matrix-table">
-          <thead><tr><th>Actor</th><th>Mecánica</th><th>Vulnerabilidad</th></tr></thead>
-          <tbody>${activeActors().map((a) => `<tr><td><b>${esc(a.actor)}</b></td><td class="dim-cell">${esc(a.mechanic)}</td><td>${esc(analysis(a.id).vulnerability) || '<span class="faint">—</span>'}</td></tr>`).join('')}</tbody>
-        </table></div>` : '<div class="empty">Sin actores todavía.</div>'}`)}</div>
+          <thead><tr><th>Mecánica</th><th>Contexto</th><th>Exposición</th><th>Vulnerabilidad</th></tr></thead>
+          <tbody>${activeActors().map((a) => `<tr><td><b>${esc(a.mechanic)}</b></td><td class="dim-cell">${esc(a.short)} · ${esc(a.actor)}</td><td class="dim-cell">${esc(D.radarLevels[a.level - 1])}</td><td>${esc(analysis(a.id).vulnerability) || '<span class="faint">—</span>'}</td></tr>`).join('')}</tbody>
+        </table></div>` : '<div class="empty">Sin cartas de situación todavía.</div>'}`)}</div>
 
       <div class="phase-3">${block('03', 'Prioridad', 'Probabilidad y gravedad', P.length ? `<div class="prio-list">${P.map((v, i) => `
         <div class="prio-row"><span class="phase-color">${pad(i + 1)}</span>
-          <span><strong>${esc(v.phrase)}</strong><small>${esc(v.mechanic)} · ${esc(v.actor)}${risk(v.id) ? ` · P${risk(v.id).probability} G${risk(v.id).severity}` : ''}</small></span>
+          <span><strong>${esc(v.phrase)}</strong><small>${esc(v.mechanic)} · ${esc(v.context)} (${esc(D.radarLevels[v.level - 1].toLowerCase())})${risk(v.id) ? ` · P${risk(v.id).probability} G${risk(v.id).severity}` : ''}</small></span>
           <b class="phase-color">${risk(v.id) ? `${risk(v.id).probability + risk(v.id).severity}/6` : '—'}</b></div>`).join('')}</div>` : '<div class="empty">Sin vulnerabilidades priorizadas.</div>')}</div>
 
       <div class="phase-4">${block('04', 'Estrategia', 'Cambios y responsables', P.length ? `<div class="table-wrap"><table class="matrix-table">
@@ -813,8 +972,8 @@
   function projectSummary(p) {
     if (!p || p.schema !== 2) return 'Versión anterior del kit';
     const nP = (p.s1?.values?.length || 0) + (p.s1?.monetization?.length || 0);
-    const nA = (p.s2?.drawn || []).filter((k) => !(p.s2?.discarded || []).includes(k)).length;
-    return `${nP} pilares · ${nA} actores · ${Object.keys(p.s3?.risks || {}).length} riesgos ubicados`;
+    const nA = (p.s2?.crosses || (p.s2?.drawn || []).filter((k) => !(p.s2?.discarded || []).includes(k))).length;
+    return `${nP} pilares · ${nA} cartas ·${Object.keys(p.s3?.risks || {}).length} riesgos ubicados`;
   }
 
   function openProjectsModal() {
@@ -915,6 +1074,7 @@
     if (!p) return;
     if (asCopy) { p.id = uid(); p.name = (p.name || 'Proyecto') + ' (copia)'; }
     project = p;
+    ui.qIndex = null;
     ui.pendingImport = null;
     S.put(project);
     S.setCurrentId(project.id);
@@ -960,6 +1120,8 @@
       '',
       'Pruebas adjuntas:',
       ...s4.evidence.map((f) => '- ' + f.name),
+      ...(knowledgeGaps().length ? ['', 'Investigación pendiente (vacíos de conocimiento):',
+        ...knowledgeGaps().map((t) => `- ${t.short}: ${filled(s4.research[t.id]) ? s4.research[t.id].trim() : 'por definir'}`)] : []),
       '',
       'Recorrido completo del checkpoint:',
       link || '(adjuntamos el expediente .json)',
@@ -1047,31 +1209,37 @@
     intent: (el) => { s1().intent[el.dataset.id] = el.dataset.level; commit(); },
 
     /* Etapa 02 */
-    draw: (el) => {
-      if (!s2().drawn.includes(el.dataset.id)) s2().drawn.push(el.dataset.id);
-      ui.flip = el.dataset.id;
-      commit();
-    },
-    'draw-random': () => {
-      const pool = situationCards().filter((c) => !s2().drawn.includes(c.key));
-      if (!pool.length) { toast('Ya tomaron todas las cartas'); return; }
-      actions.draw({ dataset: { id: pool[Math.floor(Math.random() * pool.length)].key } });
-    },
-    radar: (el) => {
-      const id = el.dataset.id;
-      const k = +el.dataset.level;
-      const cur = radarLevel(id);
-      if (!k || k === cur) {
-        s2().radar = s2().radar.filter((x) => x !== id);
-        delete s2().radarLevel[id];
-      } else {
-        if (!s2().radar.includes(id)) s2().radar.push(id);
-        s2().radarLevel[id] = k;
+    expose: (el) => {
+      const { id, v } = el.dataset;
+      s2().exposure[id] = v;
+      // Al completar el cuestionario por primera vez, proponer un cruce por contexto expuesto
+      if (!s2().crossInit && allAnswered()) {
+        const sug = suggestedCrosses();
+        if (sug.length) { s2().crosses = [...new Set([...s2().crosses, ...sug])]; s2().crossInit = true; }
       }
       commit();
-      document.querySelector(`.rdot[data-id="${id}"][data-level="${k || 1}"], .rlabel[data-id="${id}"]`)?.focus({ preventScroll: true });
+      document.querySelector(`.q-opt[data-v="${v}"]`)?.focus({ preventScroll: true });
     },
-    discard: (el) => { s2().discarded = toggle(s2().discarded, el.dataset.id); commit(); },
+    'q-go': (el) => {
+      if (el.getAttribute('aria-disabled') === 'true') return;
+      ui.qIndex = Math.max(0, Math.min(+el.dataset.n, D.situations.length));
+      rerender();
+      document.querySelector('.q-opt.on, .q-opt')?.focus({ preventScroll: true });
+    },
+    'q-next': () => {
+      const N = D.situations.length;
+      const qi = currentQ();
+      if (qi < N && !answer(D.situations[qi].id)) { toast('Elijan una respuesta para continuar.'); return; }
+      let next = qi + 1;
+      if (next >= N) {
+        const miss = D.situations.findIndex((t) => !answer(t.id));
+        if (miss >= 0) { next = miss; toast('Falta responder: ' + D.situations[miss].short); }
+      }
+      ui.qIndex = next;
+      rerender();
+      document.querySelector('.q-opt.on, .q-opt, .q-chip')?.focus({ preventScroll: true });
+    },
+    cross: (el) => { s2().crosses = toggle(s2().crosses, el.dataset.id); commit(); },
 
     /* Etapa 03 */
     'select-vuln': (el) => { ui.selectedVuln = el.dataset.id; rerender(); },
@@ -1134,7 +1302,8 @@
     motivation: (v) => { s2().motivation = v; },
     an: (v, id, k) => { const a = s2().analyses[id] = s2().analyses[id] || {}; a[k] = v; },
     st: (v, id, k) => { const s = project.s4.strategies[id] = project.s4.strategies[id] || {}; s[k] = v; },
-    contactEmail: (v) => { project.s4.contactEmail = v.trim(); }
+    contactEmail: (v) => { project.s4.contactEmail = v.trim(); },
+    research: (v, id) => { project.s4.research[id] = v; }
   };
 
   // Campos que, al cambiar, alteran otras partes de la vista (requisitos, desbloqueos, listas).

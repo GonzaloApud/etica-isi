@@ -40,35 +40,62 @@ window.ETHOS_DATA = {
     { id: 'unintentional', label: 'No intencionado' }
   ],
 
-  /* ---------- Etapa 02 · Radar de entorno y cartas de situación ----------
-     Cada elemento es un vínculo que puede rodear al jugador ideal (eje del radar).
-     Los que el equipo activa en el radar se convierten en cartas de situación. */
+  /* ---------- Etapa 02 · Contexto del jugador ideal, radar y cartas de situación ----------
+     Cada elemento es un contexto que puede rodear al jugador ideal: una pregunta del
+     cuestionario y un eje del radar de exposición. Al cruzarlo con una mecánica de la
+     etapa 01 se convierte en una carta de situación. */
   situations: [
-    { id: 'young',        relation: 'Hijos o familiares menores',       actor: 'Jugador de 13 años',
+    { id: 'young',        short: 'Menores',                      relation: 'Hijos o familiares menores',       actor: 'Jugador de 13 años',
+      question: '¿Con qué frecuencia podrían acceder menores al juego a través del jugador ideal?',
       blindSpot: 'La persona ideal podría ser padre, madre o convivir con un menor que también accede al juego.',
       situation: 'Tiene una actividad fuera del juego y no puede ingresar durante un día. Al regresar, descubre que perdió su secuencia de recompensas.' },
-    { id: 'family',       relation: 'Responsabilidades familiares',     actor: 'Persona adulta con alguien a su cuidado',
+    { id: 'family',       short: 'Responsabilidades familiares', relation: 'Responsabilidades familiares',     actor: 'Persona adulta con alguien a su cuidado',
+      question: '¿Con qué frecuencia el jugador ideal podría tener que interrumpir una sesión por cuidados o tareas del hogar?',
       blindSpot: 'El tiempo disponible puede interrumpirse por cuidados, tareas domésticas o emergencias.',
       situation: 'Debe abandonar una sesión o evento sin aviso y, al volver, encuentra una penalización o una oportunidad perdida.' },
-    { id: 'shared',       relation: 'Cuenta o dispositivo compartido',  actor: 'Persona con cuenta compartida',
+    { id: 'shared',       short: 'Dispositivo compartido',       relation: 'Cuenta o dispositivo compartido',  actor: 'Persona con cuenta compartida',
+      question: '¿Con qué frecuencia el jugador ideal podría compartir su cuenta, dispositivo o método de pago con otras personas?',
       blindSpot: 'El progreso, los métodos de pago y las decisiones pueden pertenecer a más de una persona.',
       situation: 'Otra persona usa un recurso, realiza una compra o modifica el progreso sin que pueda distinguirse quién tomó la decisión.' },
-    { id: 'friends',      relation: 'Amistades y grupo social',         actor: 'Amigo que intenta seguir el ritmo del grupo',
+    { id: 'friends',      short: 'Grupo social',                 relation: 'Amistades y grupo social',         actor: 'Amigo que intenta seguir el ritmo del grupo',
+      question: '¿Con qué frecuencia el jugador ideal juega, coopera o compite con su grupo de amistades?',
       blindSpot: 'La motivación social puede convertirse en presión para jugar, gastar o no abandonar.',
       situation: 'El resto avanza o recibe recompensas mientras no está conectado, y siente que debe jugar o gastar para no quedar fuera.' },
-    { id: 'observer',     relation: 'Personas que observan',            actor: 'Menor que primero conoce el juego como espectador',
+    { id: 'observer',     short: 'Observadores',                 relation: 'Personas que observan',            actor: 'Menor que primero conoce el juego como espectador',
+      question: '¿Con qué frecuencia otras personas podrían ver jugar al jugador ideal (streams, familia, amistades)?',
       blindSpot: 'Streams, amistades o familiares pueden enseñar el juego a alguien fuera del público definido.',
       situation: 'Reproduce una conducta sin comprender sus costes, probabilidades o límites.' },
-    { id: 'novice',       relation: 'Experiencia y alfabetización',     actor: 'Jugador sin experiencia previa',
+    { id: 'novice',       short: 'Alfabetización digital',       relation: 'Experiencia y alfabetización',     actor: 'Jugador sin experiencia previa',
+      question: '¿Con qué frecuencia el juego podría llegar a personas que no conocen sus convenciones (monedas, probabilidades, rachas)?',
       blindSpot: 'No todas las personas comprenden monedas, probabilidades, rachas o decisiones irreversibles.',
       situation: 'Interpreta una señal, recompensa o penalización como obligatoria porque no reconoce las convenciones del sistema.' },
-    { id: 'outside-life', relation: 'Vida fuera del juego',             actor: 'Jugador con estudio, trabajo o actividades externas',
+    { id: 'outside-life', short: 'Vida fuera del juego',         relation: 'Vida fuera del juego',             actor: 'Jugador con estudio, trabajo o actividades externas',
+      question: '¿Con qué frecuencia estudio, trabajo u otras actividades podrían impedirle conectarse cuando el juego lo espera?',
       blindSpot: 'Su disponibilidad cambia y puede romper secuencias que el diseño supone continuas.',
       situation: 'No puede conectarse cuando el sistema lo espera y pierde progreso, recompensas o acceso a su grupo.' }
   ],
 
-  /* Niveles del radar: cuán presente está ese vínculo en el entorno del jugador ideal */
+  /* Niveles del radar de exposición (1–3) */
   radarLevels: ['Ocasional', 'Frecuente', 'Constante'],
+
+  /* Opciones de respuesta del cuestionario de contexto.
+     'unknown' revela un vacío de conocimiento del equipo y genera una recomendación de investigación. */
+  exposureOptions: [
+    { id: 'na',      label: 'No aplica',                              hint: 'Este contexto no forma parte del entorno del jugador ideal.' },
+    { id: '1',       label: 'Ocasionalmente',                         hint: 'Ocurre de vez en cuando.' },
+    { id: '2',       label: 'Frecuentemente',                         hint: 'Ocurre a menudo.' },
+    { id: '3',       label: 'Constantemente',                         hint: 'Es parte habitual de su vida con el juego.' },
+    { id: 'unknown', label: 'No contamos con información suficiente', hint: 'Revela un vacío de conocimiento del equipo.' }
+  ],
+
+  /* Conexión metodológica: qué pregunta responde cada herramienta y qué produce */
+  methodFlow: [
+    { phase: 1, tag: 'Etapa 01 · Intencionalidad',      q: '¿Qué decisiones de diseño estamos tomando?',            out: 'Mecánicas y consecuencias' },
+    { phase: 2, tag: 'Etapa 02 · Radar',                q: '¿A quiénes podrían afectar estas decisiones?',          out: 'Contextos y niveles de exposición', highlight: true },
+    { phase: 2, tag: 'Etapa 02 · Cartas de situación',  q: '¿Cómo se manifiestan estas consecuencias?',             out: 'Vulnerabilidades contextualizadas' },
+    { phase: 3, tag: 'Etapa 03 · Prioridad',            q: '¿Qué vulnerabilidades debemos abordar primero?',        out: 'Jerarquización de riesgos' },
+    { phase: 4, tag: 'Etapa 04 · Estrategia',           q: '¿Cómo podemos modificar nuestras decisiones de diseño?', out: 'Estrategias, responsables y evidencias de mejora' }
+  ],
 
   analysisQuestions: [
     { id: 'behavior',       q: '¿Qué comportamiento o consecuencia podría incentivar?' },
@@ -91,8 +118,8 @@ window.ETHOS_DATA = {
   phases: [
     { n: 1, tag: 'Intencionalidad', name: 'Valores, monetización y consecuencias', tool: 'Cartas de consecuencia',
       desc: 'Seleccionen los pilares y la monetización del juego, revelen las consecuencias de cada mecánica y decidan cuán intencionadas son.' },
-    { n: 2, tag: 'Situaciones', name: 'Actores y vulnerabilidades', tool: 'Radar de entorno y cartas de situación',
-      desc: 'Ubiquen en un radar quiénes rodean al jugador ideal, conviertan esos vínculos en situaciones y escriban cada vulnerabilidad en una frase.' },
+    { n: 2, tag: 'Situaciones', name: 'Actores y vulnerabilidades', tool: 'Radar de exposición y cartas de situación',
+      desc: 'Respondan preguntas breves sobre el contexto del jugador ideal: el radar de exposición se construye solo. Crucen las mecánicas con los contextos expuestos y escriban cada vulnerabilidad en una frase.' },
     { n: 3, tag: 'Prioridad', name: 'Probabilidad y gravedad', tool: 'Matriz de riesgo',
       desc: 'Ubiquen cada vulnerabilidad en una matriz de probabilidad y gravedad para decidir qué abordar primero.' },
     { n: 4, tag: 'Estrategia', name: 'Cambios, responsables y sello', tool: 'Fichas de estrategia',

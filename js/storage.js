@@ -81,7 +81,7 @@ window.EthosStore = (() => {
     return out;
   }
 
-  /* ---------- Formato compacto para enlaces (versión 4) ----------
+  /* ---------- Formato compacto para enlaces (versión 5; se siguen abriendo los de la versión 4) ----------
      En vez de guardar el proyecto completo, se guardan las elecciones como
      índices sobre js/data.js (pilares, mecánicas, consecuencias, situaciones…)
      y los textos que escribió el equipo. IMPORTANTE: en data.js solo agregar
@@ -109,38 +109,45 @@ window.EthosStore = (() => {
     };
   }
 
+  // Respuesta del cuestionario de contexto → número (0 = sin responder)
+  const EXP = ['', '1', '2', '3', 'na', 'unknown'];
+
   function pack(p) {
     const R = refs();
     const { s1, s2, s3, s4 } = p;
-    const actors = s2.drawn.map((key) => {
+    const actors = (s2.crosses || []).map((key) => {
       const [sid, mech] = key.split('::');
       const an = s2.analyses[key] || {};
       const r = s3.risks[key];
       const st = s4.strategies[key] || {};
       return trim([
-        R.sits.indexOf(sid), R.mechs.indexOf(mech), s2.discarded.includes(key) ? 1 : 0,
+        R.sits.indexOf(sid), R.mechs.indexOf(mech),
         ...R.aq.map((k) => an[k] || ''),
         r ? r.probability : 0, r ? r.severity : 0,
         ...R.sf.map((k) => st[k] || '')
       ]);
     }).filter((a) => a[0] >= 0 && a[1] >= 0);
+    const research = s4.research || {};
     return trim([
-      4, p.id, p.name || '',
+      5, p.id, p.name || '',
       Math.round(p.createdAt / 1000).toString(36), Math.round(p.updatedAt / 1000).toString(36),
       idx(s1.values, R.pillars), idx(s1.monetization, R.pillars), idx(s1.mechanics, R.mechs), idx(s1.revealed, R.cons),
       L(trim(R.cons.map((c) => R.levels.indexOf(s1.intent[c]) + 1))),
       s2.idealPlayer || '', s2.motivation || '',
-      L((s2.radar || []).map((id) => [R.sits.indexOf(id), (s2.radarLevel || {})[id] || 1]).filter((r) => r[0] >= 0)),
+      L(trim(R.sits.map((id) => Math.max(0, EXP.indexOf((s2.exposure || {})[id] || ''))))),
       L(actors),
-      s4.contactEmail || '', L((s4.evidence || []).map((f) => f.name)), s4.reference || ''
+      s4.contactEmail || '', L((s4.evidence || []).map((f) => f.name)), s4.reference || '',
+      s2.crossInit ? 1 : 0,
+      L(trim(R.sits.map((id) => research[id] || '')))
     ]);
   }
 
   function unpack(x) {
     if (Array.isArray(x) && (x[0] === 2 || x[0] === 3)) throw new Error(OLD);
-    if (!Array.isArray(x) || x[0] !== 4) throw new Error('Enlace no reconocido.');
+    if (!Array.isArray(x) || (x[0] !== 4 && x[0] !== 5)) throw new Error('Enlace no reconocido.');
+    const v4 = x[0] === 4;
     const R = refs();
-    const [, id, name = '', c36 = '0', u36 = '0', vals = 0, mon = 0, mech = 0, rev = 0, intent = 0, ideal = '', motiv = '', RD = 0, A = 0, email = '', ev = 0, ref = ''] = x;
+    const [, id, name = '', c36 = '0', u36 = '0', vals = 0, mon = 0, mech = 0, rev = 0, intent = 0, ideal = '', motiv = '', EX = 0, A = 0, email = '', ev = 0, ref = '', init = 0, RS = 0] = x;
     const p = {
       id, app: 'ethos', schema: 2, name,
       createdAt: parseInt(c36, 36) * 1000, updatedAt: parseInt(u36, 36) * 1000,
@@ -148,25 +155,26 @@ window.EthosStore = (() => {
         values: unidx(vals, R.pillars), monetization: unidx(mon, R.pillars), mechanics: unidx(mech, R.mechs),
         revealed: unidx(rev, R.cons), intent: {}
       },
-      s2: { idealPlayer: ideal, motivation: motiv, radar: [], radarLevel: {}, drawn: [], discarded: [], analyses: {} },
+      s2: { idealPlayer: ideal, motivation: motiv, exposure: {}, crosses: [], crossInit: !!init, analyses: {} },
       s3: { risks: {} },
-      s4: { strategies: {}, contactEmail: email, evidence: (ev || []).map((n) => ({ name: n })), reference: ref }
+      s4: { strategies: {}, contactEmail: email, evidence: (ev || []).map((n) => ({ name: n })), reference: ref, research: {} }
     };
     (intent || []).forEach((lv, i) => { if (lv && R.cons[i] && R.levels[lv - 1]) p.s1.intent[R.cons[i]] = R.levels[lv - 1]; });
-    (RD || []).forEach(([si, lv]) => {
-      const sid = R.sits[si];
-      if (!sid || p.s2.radar.includes(sid)) return;
-      p.s2.radar.push(sid);
-      p.s2.radarLevel[sid] = Math.min(3, Math.max(1, lv || 1));
-    });
+    if (v4) {
+      // Versión 4: radar marcado a mano [[situación, nivel]] → respuestas del cuestionario
+      (EX || []).forEach(([si, lv]) => { const sid = R.sits[si]; if (sid) p.s2.exposure[sid] = String(Math.min(3, Math.max(1, lv || 1))); });
+    } else {
+      (EX || []).forEach((e, i) => { if (e && EXP[e] && R.sits[i]) p.s2.exposure[R.sits[i]] = EXP[e]; });
+      (RS || []).forEach((t, i) => { if (t && R.sits[i]) p.s4.research[R.sits[i]] = t; });
+    }
     (A || []).forEach((a) => {
       const sid = R.sits[a[0]];
       const m = R.mechs[a[1]];
       if (!sid || !m) return;
       const key = sid + '::' + m;
-      p.s2.drawn.push(key);
-      if (a[2]) p.s2.discarded.push(key);
-      let k = 3;
+      let k = 2;
+      if (v4) { k = 3; if (a[2]) return; } // v4: las cartas descartadas no pasan al cruce
+      if (!p.s2.crosses.includes(key)) p.s2.crosses.push(key);
       const an = {};
       R.aq.forEach((q) => { if (a[k]) an[q] = a[k]; k++; });
       if (Object.keys(an).length) p.s2.analyses[key] = an;
@@ -176,6 +184,7 @@ window.EthosStore = (() => {
       R.sf.forEach((f) => { if (a[k]) st[f] = a[k]; k++; });
       if (Object.keys(st).length) p.s4.strategies[key] = st;
     });
+    if (v4 && p.s2.crosses.length) p.s2.crossInit = true;
     return p;
   }
 
