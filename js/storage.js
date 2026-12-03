@@ -81,7 +81,7 @@ window.EthosStore = (() => {
     return out;
   }
 
-  /* ---------- Formato compacto para enlaces (versión 3) ----------
+  /* ---------- Formato compacto para enlaces (versión 4) ----------
      En vez de guardar el proyecto completo, se guardan las elecciones como
      índices sobre js/data.js (pilares, mecánicas, consecuencias, situaciones…)
      y los textos que escribió el equipo. IMPORTANTE: en data.js solo agregar
@@ -125,21 +125,22 @@ window.EthosStore = (() => {
       ]);
     }).filter((a) => a[0] >= 0 && a[1] >= 0);
     return trim([
-      3, p.id, p.name || '',
+      4, p.id, p.name || '',
       Math.round(p.createdAt / 1000).toString(36), Math.round(p.updatedAt / 1000).toString(36),
       idx(s1.values, R.pillars), idx(s1.monetization, R.pillars), idx(s1.mechanics, R.mechs), idx(s1.revealed, R.cons),
       L(trim(R.cons.map((c) => R.levels.indexOf(s1.intent[c]) + 1))),
       s2.idealPlayer || '', s2.motivation || '',
+      L((s2.radar || []).map((id) => [R.sits.indexOf(id), (s2.radarLevel || {})[id] || 1]).filter((r) => r[0] >= 0)),
       L(actors),
       s4.contactEmail || '', L((s4.evidence || []).map((f) => f.name)), s4.reference || ''
     ]);
   }
 
   function unpack(x) {
-    if (Array.isArray(x) && x[0] === 2) throw new Error(OLD);
-    if (!Array.isArray(x) || x[0] !== 3) throw new Error('Enlace no reconocido.');
+    if (Array.isArray(x) && (x[0] === 2 || x[0] === 3)) throw new Error(OLD);
+    if (!Array.isArray(x) || x[0] !== 4) throw new Error('Enlace no reconocido.');
     const R = refs();
-    const [, id, name = '', c36 = '0', u36 = '0', vals = 0, mon = 0, mech = 0, rev = 0, intent = 0, ideal = '', motiv = '', A = 0, email = '', ev = 0, ref = ''] = x;
+    const [, id, name = '', c36 = '0', u36 = '0', vals = 0, mon = 0, mech = 0, rev = 0, intent = 0, ideal = '', motiv = '', RD = 0, A = 0, email = '', ev = 0, ref = ''] = x;
     const p = {
       id, app: 'ethos', schema: 2, name,
       createdAt: parseInt(c36, 36) * 1000, updatedAt: parseInt(u36, 36) * 1000,
@@ -147,11 +148,17 @@ window.EthosStore = (() => {
         values: unidx(vals, R.pillars), monetization: unidx(mon, R.pillars), mechanics: unidx(mech, R.mechs),
         revealed: unidx(rev, R.cons), intent: {}
       },
-      s2: { idealPlayer: ideal, motivation: motiv, drawn: [], discarded: [], analyses: {} },
+      s2: { idealPlayer: ideal, motivation: motiv, radar: [], radarLevel: {}, drawn: [], discarded: [], analyses: {} },
       s3: { risks: {} },
       s4: { strategies: {}, contactEmail: email, evidence: (ev || []).map((n) => ({ name: n })), reference: ref }
     };
     (intent || []).forEach((lv, i) => { if (lv && R.cons[i] && R.levels[lv - 1]) p.s1.intent[R.cons[i]] = R.levels[lv - 1]; });
+    (RD || []).forEach(([si, lv]) => {
+      const sid = R.sits[si];
+      if (!sid || p.s2.radar.includes(sid)) return;
+      p.s2.radar.push(sid);
+      p.s2.radarLevel[sid] = Math.min(3, Math.max(1, lv || 1));
+    });
     (A || []).forEach((a) => {
       const sid = R.sits[a[0]];
       const m = R.mechs[a[1]];

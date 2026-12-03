@@ -3,7 +3,7 @@
 Sitio estático (HTML + CSS + JS, sin dependencias ni build) que implementa el checkpoint ético en 4 etapas:
 
 1. **Intencionalidad**: pilares del diseño, métodos de monetización y mecánicas; se revelan las consecuencias una a una y se clasifican como intencionadas y centrales, intencionadas no centrales o no intencionadas.
-2. **Situaciones**: ficha del jugador ideal, cartas de situación (2 por nivel de intencionalidad), descarte de actores similares al ideal y análisis de cada actor con su vulnerabilidad en una frase.
+2. **Situaciones**: ficha del jugador ideal y **radar de entorno** (02B): un radar chart con 7 vínculos que pueden rodear al jugador ideal, donde el equipo marca cuán presente está cada uno (ocasional, frecuente o constante). Cada vínculo activado (mínimo 3) se convierte en una carta de situación con su escenario de fricción; luego se descartan los actores similares al ideal y se analiza cada uno hasta escribir su vulnerabilidad en una frase.
 3. **Prioridad**: matriz de probabilidad × gravedad (3×3) y orden de prioridad resultante.
 4. **Estrategia**: ficha de estrategia por vulnerabilidad (propuesta, consideraciones, efectos comerciales, responsable) y candidatura al sello.
 5. **Resultado**: síntesis imprimible (PDF), descargable y compartible.

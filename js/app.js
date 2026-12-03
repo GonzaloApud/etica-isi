@@ -47,6 +47,7 @@
     target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M16 3.13a4 4 0 0 1 0 7.75M22 21v-2a4 4 0 0 0-3-3.87"/></svg>',
     grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>',
+    sparkle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.02 2.81a1 1 0 0 1 1.96 0l1.05 5.56a2 2 0 0 0 1.6 1.6l5.55 1.05a1 1 0 0 1 0 1.96l-5.55 1.05a2 2 0 0 0-1.6 1.6l-1.05 5.55a1 1 0 0 1-1.96 0l-1.05-5.55a2 2 0 0 0-1.6-1.6l-5.55-1.05a1 1 0 0 1 0-1.96l5.55-1.05a2 2 0 0 0 1.6-1.6z"/></svg>',
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>'
   };
   const phaseIcons = [I.target, I.users, I.grid, I.shield];
@@ -57,7 +58,7 @@
     return {
       id: uid(), app: 'ethos', schema: 2, name: '', createdAt: t, updatedAt: t,
       s1: { values: [], monetization: [], mechanics: [], revealed: [], intent: {} },
-      s2: { idealPlayer: '', motivation: '', drawn: [], discarded: [], analyses: {} },
+      s2: { idealPlayer: '', motivation: '', radar: [], radarLevel: {}, drawn: [], discarded: [], analyses: {} },
       s3: { risks: {} },
       s4: { strategies: {}, contactEmail: '', evidence: [], reference: '' }
     };
@@ -68,6 +69,11 @@
     const b = blankProject();
     for (const k of ['s1', 's2', 's3', 's4']) p[k] = Object.assign(b[k], p[k] || {});
     p.name = p.name || '';
+    // Descartar actores que ya no existen en data.js (p. ej. proyectos de la versión anterior)
+    const known = (k) => D.situations.some((t) => t.id === k.split('::')[0]);
+    p.s2.radar = p.s2.radar.filter(known);
+    p.s2.drawn = p.s2.drawn.filter(known);
+    p.s2.discarded = p.s2.discarded.filter(known);
     return p;
   }
 
@@ -91,25 +97,21 @@
     }));
   }
 
-  // Dos cartas de situación por nivel de intencionalidad, ligadas a la mecánica de ese nivel.
+  /* Radar de entorno: los vínculos activados se convierten en cartas de situación.
+     Cada carta toma, en orden, la mecánica principal de cada nivel de intencionalidad. */
+  const situationById = (id) => D.situations.find((t) => t.id === id);
+  const radarLevel = (id) => (s2().radar.includes(id) ? s2().radarLevel[id] || 1 : 0);
   function situationCards() {
-    const T = D.situations;
-    const half = Math.ceil(T.length / 2);
-    const cards = [];
-    levelMechanics().forEach((lm, i) => {
-      const m = lm.mechanics[0];
-      if (!m) return;
-      [T[i % T.length], T[(i + half) % T.length]].forEach((t) => cards.push({ ...t, key: `${t.id}::${m}`, mechanic: m, level: lm.level }));
+    const n = levelMechanics().flatMap((x) => x.mechanics.slice(0, 1));
+    return s2().radar.map((id, i) => {
+      const t = situationById(id);
+      const m = n[i % n.length] || 'Mecánica seleccionada';
+      return { ...t, key: `${t.id}::${m}`, mechanic: m, n: i + 1 };
     });
-    return cards;
   }
-
-  function actorFromKey(key) {
-    const [sid, mechanic] = key.split('::');
-    const t = D.situations.find((x) => x.id === sid) || { actor: 'Actor', situation: '' };
-    return { ...t, id: key, mechanic };
-  }
-  const activeActors = () => s2().drawn.filter((k) => !s2().discarded.includes(k)).map(actorFromKey);
+  const activeActors = () => situationCards()
+    .filter((c) => s2().drawn.includes(c.key) && !s2().discarded.includes(c.key))
+    .map((c) => ({ ...c, id: c.key }));
   const analysis = (key) => s2().analyses[key] || {};
   const vulnerabilities = () => activeActors().filter((a) => filled(analysis(a.id).vulnerability))
     .map((a) => ({ id: a.id, actor: a.actor, mechanic: a.mechanic, phrase: analysis(a.id).vulnerability.trim() }));
@@ -136,6 +138,7 @@
       const A = activeActors();
       return [
         { ok: filled(s2().idealPlayer) && filled(s2().motivation), label: 'Ficha del jugador ideal' },
+        { ok: s2().radar.length >= 3, label: 'Al menos 3 actores activados en el radar' },
         { ok: A.length >= 3, label: 'Al menos 3 actores activos (no descartados)' },
         { ok: A.length > 0 && A.every((a) => [...D.analysisQuestions.map((q) => q.id), 'vulnerability'].every((k) => filled(analysis(a.id)[k]))), label: 'Análisis completo de cada actor' }
       ];
@@ -522,10 +525,12 @@
       ${block('02', 'Ficha del jugador ideal', 'Punto de comparación', `<div class="two">
         ${textArea('¿Qué jugador es ideal para esta experiencia?', 'idealPlayer', s2().idealPlayer)}
         ${textArea('¿Qué lo motiva a jugar?', 'motivation', s2().motivation)}</div>`)}
+      ${radarBlock()}
       ${block('03', 'Cartas de situación', 'Cada participante toma una al azar', cards.length ? `
+        <div class="note-line">${I.sparkle}<p>Estas cartas combinan las mecánicas priorizadas en la etapa 01 con los actores descubiertos en el radar. Ya no son perfiles aislados: son situaciones que podrían ocurrir alrededor de su jugador ideal.</p></div>
         <div class="block-tools"><button class="btn btn-ghost btn-sm" data-act="draw-random">${I.shuffle} Tomar una carta al azar</button>
           <span class="counter"><b>${A.length}</b> actores activos</span></div>
-        <div class="sit-grid">${cards.map(sitCard).join('')}</div>` : '<div class="empty">Completen la etapa 01 para generar las cartas.</div>')}
+        <div class="sit-grid">${cards.map(sitCard).join('')}</div>` : '<div class="empty">Activen actores en el radar para generar las cartas.</div>')}
       ${A.map((a, i) => analysisBlock(a, i)).join('')}
       ${stageNav(2)}`;
   }
@@ -535,14 +540,85 @@
     const discarded = s2().discarded.includes(c.key);
     if (!drawn) {
       return `<button class="sit hidden-card" data-act="draw" data-id="${esc(c.key)}" data-flip="${esc(c.key)}">
-        ${I.users}<strong>Tomar carta</strong><small>${esc(c.mechanic)}</small></button>`;
+        ${I.users}<strong>Tomar carta</strong><small>${esc(c.relation)} · ${esc(c.mechanic)}</small></button>`;
     }
     return `<article class="sit drawn ${discarded ? 'discarded' : ''}" data-flip="${esc(c.key)}">
-      <small class="phase-color">${esc(c.mechanic)}</small>
-      <strong>${esc(c.actor)}</strong>
-      <p>${esc(c.situation)}</p>
+      <header class="sit-top"><span class="label phase-color">Situación / ${pad(c.n)}</span><i aria-hidden="true"></i></header>
+      <div class="sit-who"><span class="sit-icon">${I.users}</span>
+        <span><small class="label">Perfil expuesto</small><strong>${esc(c.actor)}</strong></span></div>
+      <div class="sit-link">
+        <span><small class="label">Mecánica activa</small><b class="phase-color">${esc(c.mechanic)}</b></span>
+        ${I.chev}
+        <span><small class="label">Actor expuesto</small><b>${esc(c.relation)}</b></span>
+      </div>
+      <div class="sit-scene"><small class="label phase-color">Escenario de fricción</small><p>${esc(c.situation)}</p></div>
       <button class="btn btn-sm ${discarded ? 'btn-ghost' : 'btn-outline'}" data-act="discard" data-id="${esc(c.key)}">${discarded ? 'Actor descartado · recuperar' : 'Descartar si es similar al ideal'}</button>
     </article>`;
+  }
+
+  /* Radar chart: un eje por vínculo; anillos = presencia en el entorno del jugador ideal */
+  function radarSvg(interactive) {
+    const T = D.situations;
+    const N = T.length;
+    const R0 = 36, R = 170;
+    const rad = (k) => R0 + ((R - R0) * k) / 3;
+    const ang = (i) => ((-90 + (360 / N) * i) * Math.PI) / 180;
+    const pt = (i, r) => [Math.cos(ang(i)) * r, Math.sin(ang(i)) * r];
+    const f = (n) => n.toFixed(1);
+    const rings = [1, 2, 3].map((k) => `<polygon class="ring" points="${T.map((_, i) => pt(i, rad(k)).map(f).join(',')).join(' ')}"/>`).join('');
+    const spokes = T.map((_, i) => { const [x, y] = pt(i, rad(3)); return `<line class="spoke" x1="0" y1="0" x2="${f(x)}" y2="${f(y)}"/>`; }).join('');
+    const shape = T.map((t, i) => pt(i, radarLevel(t.id) ? rad(radarLevel(t.id)) : R0 * 0.5).map(f).join(',')).join(' ');
+    const dots = T.map((t, i) => [1, 2, 3].map((k) => {
+      const [x, y] = pt(i, rad(k));
+      const lv = radarLevel(t.id);
+      const cls = lv === k ? 'on' : lv > k ? 'under' : '';
+      const attrs = interactive ? `data-act="radar" data-id="${t.id}" data-level="${k}" role="button" tabindex="0" aria-pressed="${lv === k}" aria-label="${esc(t.relation)}: ${D.radarLevels[k - 1]}"` : 'aria-hidden="true"';
+      return `<g class="rdot ${cls}" ${attrs}><circle class="hit" cx="${f(x)}" cy="${f(y)}" r="15"/><circle class="dot" cx="${f(x)}" cy="${f(y)}" r="${lv === k ? 8 : 5}"/></g>`;
+    }).join('')).join('');
+    const labels = T.map((t, i) => {
+      const [x, y] = pt(i, R + 22);
+      const c = Math.cos(ang(i));
+      const anchor = c > 0.3 ? 'start' : c < -0.3 ? 'end' : 'middle';
+      const words = t.relation.split(' ');
+      const lines = [];
+      words.forEach((w) => { const l = lines[lines.length - 1]; if (l && (l + ' ' + w).length <= 15) lines[lines.length - 1] = l + ' ' + w; else lines.push(w); });
+      const dy0 = y < -R * 0.6 ? -(lines.length - 1) * 17 : y > R * 0.6 ? 8 : -((lines.length - 1) * 17) / 2 + 5;
+      const lv = radarLevel(t.id);
+      const attrs = interactive ? `data-act="radar" data-id="${t.id}" data-level="${lv ? 0 : 1}" role="button" tabindex="0" aria-pressed="${!!lv}"` : '';
+      return `<text class="rlabel ${lv ? 'on' : ''}" x="${f(x)}" y="${f(y + dy0)}" text-anchor="${anchor}" ${attrs}>${lines.map((l, j) => `<tspan x="${f(x)}" dy="${j ? '1.15em' : 0}">${esc(l)}</tspan>`).join('')}</text>`;
+    }).join('');
+    return `<svg class="radar" viewBox="-320 -262 640 530" role="group" aria-label="Radar de entorno del jugador ideal">
+      ${rings}${spokes}<polygon class="shape" points="${shape}"/>
+      <circle class="core" r="${R0 - 4}"/><text class="core-text" y="-2" text-anchor="middle"><tspan x="0">Jugador</tspan><tspan x="0" dy="13">ideal</tspan></text>
+      ${dots}${labels}</svg>`;
+  }
+
+  function radarBlock() {
+    const ready = filled(s2().idealPlayer) && filled(s2().motivation);
+    const sel = s2().radar.map(situationById);
+    return block('02B', 'Radar de entorno no considerado', `${sel.length}/3 actores mínimos`, `
+      <div class="radar-grid">
+        <div>
+          <span class="kicker">Puente hacia las situaciones</span>
+          <h3 class="display radar-title">Tu jugador ideal no juega aislado.</h3>
+          <p class="hint">Cada eje es un vínculo que podría rodear a ese jugador. Marquen en el radar cuán presente está en su entorno (${D.radarLevels.map((l, i) => `${i + 1} ${l.toLowerCase()}`).join(' · ')}). Activen al menos tres que el equipo no había considerado: se convertirán en las cartas del siguiente punto.</p>
+          <div class="ideal-ref">
+            <small class="label phase-color">Definición del equipo</small>
+            <strong>${esc(s2().idealPlayer) || 'Describe primero al jugador ideal.'}</strong>
+            <span>Motivación: ${esc(s2().motivation) || 'Aún no definida'}</span>
+          </div>
+        </div>
+        <div class="radar-wrap ${ready ? '' : 'locked'}">
+          ${radarSvg(ready)}
+          ${ready ? `<div class="radar-controls" role="group" aria-label="Presencia de cada vínculo">${D.situations.map((t) => `
+            <div class="rc-row"><span>${esc(t.relation)}</span><span class="rc-seg">${D.radarLevels.map((l, i) => `<button data-act="radar" data-id="${t.id}" data-level="${i + 1}" class="${radarLevel(t.id) === i + 1 ? 'on' : ''}" aria-pressed="${radarLevel(t.id) === i + 1}" aria-label="${esc(t.relation)}: ${esc(l)}">${i + 1}</button>`).join('')}</span></div>`).join('')}</div>` : ''}
+          ${ready ? `<div class="radar-legend">${D.radarLevels.map((l, i) => `<span><b>${i + 1}</b>${esc(l)}</span>`).join('')}<span class="faint">Toca de nuevo un punto para quitarlo</span></div>`
+            : '<p class="radar-lock">Completen la ficha del jugador ideal para activar el radar.</p>'}
+        </div>
+      </div>
+      ${sel.length ? `<div class="radar-picked">${sel.map((t) => `
+        <article><span class="label phase-color">${esc(t.relation)} · ${esc(D.radarLevels[radarLevel(t.id) - 1])}</span>
+          <strong>${esc(t.actor)}</strong><p>${esc(t.blindSpot)}</p></article>`).join('')}</div>` : ''}`);
   }
 
   function analysisBlock(a, i) {
@@ -692,6 +768,7 @@
           <div><div class="label">Jugador ideal</div><p>${esc(s2().idealPlayer) || '<span class="faint">—</span>'}</p></div>
           <div><div class="label">Qué lo motiva</div><p>${esc(s2().motivation) || '<span class="faint">—</span>'}</p></div>
         </div>
+        ${s2().radar.length ? `<div class="label">Radar de entorno</div><div class="radar-result">${radarSvg(false)}</div>` : ''}
         ${activeActors().length ? `<div class="table-wrap"><table class="matrix-table">
           <thead><tr><th>Actor</th><th>Mecánica</th><th>Vulnerabilidad</th></tr></thead>
           <tbody>${activeActors().map((a) => `<tr><td><b>${esc(a.actor)}</b></td><td class="dim-cell">${esc(a.mechanic)}</td><td>${esc(analysis(a.id).vulnerability) || '<span class="faint">—</span>'}</td></tr>`).join('')}</tbody>
@@ -980,6 +1057,20 @@
       if (!pool.length) { toast('Ya tomaron todas las cartas'); return; }
       actions.draw({ dataset: { id: pool[Math.floor(Math.random() * pool.length)].key } });
     },
+    radar: (el) => {
+      const id = el.dataset.id;
+      const k = +el.dataset.level;
+      const cur = radarLevel(id);
+      if (!k || k === cur) {
+        s2().radar = s2().radar.filter((x) => x !== id);
+        delete s2().radarLevel[id];
+      } else {
+        if (!s2().radar.includes(id)) s2().radar.push(id);
+        s2().radarLevel[id] = k;
+      }
+      commit();
+      document.querySelector(`.rdot[data-id="${id}"][data-level="${k || 1}"], .rlabel[data-id="${id}"]`)?.focus({ preventScroll: true });
+    },
     discard: (el) => { s2().discarded = toggle(s2().discarded, el.dataset.id); commit(); },
 
     /* Etapa 03 */
@@ -1015,7 +1106,14 @@
     fn(el, e);
   });
 
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.modal) closeModal(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && ui.modal) closeModal();
+    // Elementos SVG con role="button" (radar): activar con teclado
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role="button"][data-act]:not(button)')) {
+      e.preventDefault();
+      e.target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }
+  });
 
   document.addEventListener('submit', (e) => {
     const form = e.target.closest('[data-form]');

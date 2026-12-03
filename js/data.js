@@ -40,20 +40,40 @@ window.ETHOS_DATA = {
     { id: 'unintentional', label: 'No intencionado' }
   ],
 
-  /* ---------- Etapa 02 · Cartas de situación ---------- */
+  /* ---------- Etapa 02 · Radar de entorno y cartas de situación ----------
+     Cada elemento es un vínculo que puede rodear al jugador ideal (eje del radar).
+     Los que el equipo activa en el radar se convierten en cartas de situación. */
   situations: [
-    { id: 'young',          actor: 'Jugador de 13 años',               situation: 'Accede desde una cuenta familiar y no distingue con claridad moneda real y virtual.' },
-    { id: 'long-session',   actor: 'Jugador en una sesión prolongada', situation: 'Lleva varias horas jugando y responde de forma automática a nuevas recompensas.' },
-    { id: 'shared',         actor: 'Persona con cuenta compartida',    situation: 'Comparte progreso y métodos de pago con otro integrante de su hogar.' },
-    { id: 'novice',         actor: 'Jugador sin experiencia previa',   situation: 'No reconoce convenciones del género ni entiende qué decisiones son reversibles.' },
-    { id: 'anxious',        actor: 'Jugador en un momento de ansiedad', situation: 'Busca regulación emocional y encuentra presión temporal o competitiva.' },
-    { id: 'limited-budget', actor: 'Jugador con presupuesto limitado', situation: 'Quiere mantenerse al nivel de su grupo, pero no puede realizar compras frecuentes.' }
+    { id: 'young',        relation: 'Hijos o familiares menores',       actor: 'Jugador de 13 años',
+      blindSpot: 'La persona ideal podría ser padre, madre o convivir con un menor que también accede al juego.',
+      situation: 'Tiene una actividad fuera del juego y no puede ingresar durante un día. Al regresar, descubre que perdió su secuencia de recompensas.' },
+    { id: 'family',       relation: 'Responsabilidades familiares',     actor: 'Persona adulta con alguien a su cuidado',
+      blindSpot: 'El tiempo disponible puede interrumpirse por cuidados, tareas domésticas o emergencias.',
+      situation: 'Debe abandonar una sesión o evento sin aviso y, al volver, encuentra una penalización o una oportunidad perdida.' },
+    { id: 'shared',       relation: 'Cuenta o dispositivo compartido',  actor: 'Persona con cuenta compartida',
+      blindSpot: 'El progreso, los métodos de pago y las decisiones pueden pertenecer a más de una persona.',
+      situation: 'Otra persona usa un recurso, realiza una compra o modifica el progreso sin que pueda distinguirse quién tomó la decisión.' },
+    { id: 'friends',      relation: 'Amistades y grupo social',         actor: 'Amigo que intenta seguir el ritmo del grupo',
+      blindSpot: 'La motivación social puede convertirse en presión para jugar, gastar o no abandonar.',
+      situation: 'El resto avanza o recibe recompensas mientras no está conectado, y siente que debe jugar o gastar para no quedar fuera.' },
+    { id: 'observer',     relation: 'Personas que observan',            actor: 'Menor que primero conoce el juego como espectador',
+      blindSpot: 'Streams, amistades o familiares pueden enseñar el juego a alguien fuera del público definido.',
+      situation: 'Reproduce una conducta sin comprender sus costes, probabilidades o límites.' },
+    { id: 'novice',       relation: 'Experiencia y alfabetización',     actor: 'Jugador sin experiencia previa',
+      blindSpot: 'No todas las personas comprenden monedas, probabilidades, rachas o decisiones irreversibles.',
+      situation: 'Interpreta una señal, recompensa o penalización como obligatoria porque no reconoce las convenciones del sistema.' },
+    { id: 'outside-life', relation: 'Vida fuera del juego',             actor: 'Jugador con estudio, trabajo o actividades externas',
+      blindSpot: 'Su disponibilidad cambia y puede romper secuencias que el diseño supone continuas.',
+      situation: 'No puede conectarse cuando el sistema lo espera y pierde progreso, recompensas o acceso a su grupo.' }
   ],
+
+  /* Niveles del radar: cuán presente está ese vínculo en el entorno del jugador ideal */
+  radarLevels: ['Ocasional', 'Frecuente', 'Constante'],
 
   analysisQuestions: [
     { id: 'behavior',       q: '¿Qué comportamiento o consecuencia podría incentivar?' },
     { id: 'feeling',        q: '¿Qué podría sentir o interpretar el jugador?' },
-    { id: 'proportional',   q: '¿Es proporcional a la recompensa o penalización?' },
+    { id: 'proportional',   q: '¿La recompensa o pérdida es proporcional a la decisión de no jugar?' },
     { id: 'responsibility', q: '¿Qué responsabilidad tiene el equipo?' }
   ],
 
@@ -71,8 +91,8 @@ window.ETHOS_DATA = {
   phases: [
     { n: 1, tag: 'Intencionalidad', name: 'Valores, monetización y consecuencias', tool: 'Cartas de consecuencia',
       desc: 'Seleccionen los pilares y la monetización del juego, revelen las consecuencias de cada mecánica y decidan cuán intencionadas son.' },
-    { n: 2, tag: 'Situaciones', name: 'Actores y vulnerabilidades', tool: 'Cartas de situación',
-      desc: 'Comparen al jugador ideal con personas en situaciones reales y escriban cada vulnerabilidad en una frase.' },
+    { n: 2, tag: 'Situaciones', name: 'Actores y vulnerabilidades', tool: 'Radar de entorno y cartas de situación',
+      desc: 'Ubiquen en un radar quiénes rodean al jugador ideal, conviertan esos vínculos en situaciones y escriban cada vulnerabilidad en una frase.' },
     { n: 3, tag: 'Prioridad', name: 'Probabilidad y gravedad', tool: 'Matriz de riesgo',
       desc: 'Ubiquen cada vulnerabilidad en una matriz de probabilidad y gravedad para decidir qué abordar primero.' },
     { n: 4, tag: 'Estrategia', name: 'Cambios, responsables y sello', tool: 'Fichas de estrategia',
